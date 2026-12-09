@@ -44,10 +44,13 @@ DWORD WINAPI run(LPVOID) {
         if (stalled) {
             if (!wasPaused) { util::log("pause menu: game paused, taking over"); wasPaused = true; }
             ui::pauseFrame(now, float(std::min(0.1, std::max(0.0, now - last))));
-        } else if (wasPaused) {
-            wasPaused = false;
-            pausedraw::hide();
-            util::log("pause menu: game running again");
+        } else {
+            clearKeys();  // presses from normal play must not fire when a pause starts
+            if (wasPaused) {
+                wasPaused = false;
+                pausedraw::hide();
+                util::log("pause menu: game running again");
+            }
         }
         last = now;
         Sleep(8);

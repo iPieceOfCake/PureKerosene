@@ -1262,7 +1262,7 @@ void navigate() {
         }
         if (settings.bindKey > 0 && g_pressedNow[settings.bindKey] && !g_capturing) {
             Item& cur = items[size_t(f.sel)];
-            if (!g_onPauseThread && cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
+            if (cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
     }
@@ -1796,13 +1796,20 @@ void tick(double now, float dt) {
 // Pause thread only (pausemenu.cpp), while the game's scripts are stalled: the menu's input, navigation and drawing.
 void pauseFrame(double now, float dt) {
     g_onPauseThread = true;
+    // The keys come from the pause thread's own keyboard hook; they go through the same handler the script thread uses
+    // (so key capture for hotkeys and binds works too).
+    static bool s_prev[256];
+    const bool front = gameInFront();
     for (int k = 8; k < 256; ++k) {
         if (k >= 0xC3 && k <= 0xDA) continue;  // pad buttons: pollPad
-        const int n = pausemenu::takePresses(k);
-        g_down[k] = pausemenu::keyDown(k) && gameInFront();
-        if (n > 0) util::log("pause menu: key %d pressed (game window in front: %d, menu open: %d)", k, gameInFront() ? 1 : 0, g_open ? 1 : 0);
-        if (n > 0 && gameInFront()) { g_presses[k] += n; g_usingPad = false; }
+        const int n = front ? pausemenu::takePresses(k) : 0;
+        const bool cur = front && pausemenu::keyDown(k);
+        for (int i = 0; i < n; ++i) { onKeyboard(DWORD(k), 1, 0, FALSE, FALSE, FALSE, FALSE); s_prev[k] = true; }
+        if (!cur && s_prev[k]) { onKeyboard(DWORD(k), 1, 0, FALSE, FALSE, TRUE, TRUE); s_prev[k] = false; }
+        else if (cur) s_prev[k] = true;
+        if (n > 0) util::log("pause menu: key %d pressed (menu open: %d, capturing: %d)", k, g_open ? 1 : 0, g_capturing ? 1 : 0);
     }
+    captureTick(now);
     updateInput(now);
     if (g_text.active) {
         textInputFrame();
