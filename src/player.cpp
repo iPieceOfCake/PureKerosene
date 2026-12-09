@@ -372,6 +372,7 @@ int buildMenu() {
             util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
         })
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
+    extras::playerRows(ui::get(id));
     noclip::toggleRow(ui::get(id));
     ui::get(id)
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")

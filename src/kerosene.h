@@ -114,6 +114,13 @@ extern const int kWeaponSetCount;
 // ============================================================================================
 //  feature modules: each builds its menu and runs per-frame work
 // ============================================================================================
+namespace extras {
+void playerRows(ui::Menu& m);
+void vehicleRows(ui::Menu& m);
+int buildItems();
+void tick(double now);
+void releaseInput();
+}  // namespace extras
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

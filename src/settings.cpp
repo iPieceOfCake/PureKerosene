@@ -67,7 +67,7 @@ void load() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
         const std::string v = util::lower(util::trim(ini.get(ui::hotkeyIniKey(h), "auto")));
-        s.keys[i] = (v.empty() || v == "auto") ? 0 : ui::keyFromName(v);
+        s.keys[i] = (v.empty() || v == "auto") ? 0 : v == "none" ? (i == 0 ? 0 : -1) : ui::keyFromName(v);
         if (!s.keys[i] && !v.empty() && v != "auto")
             util::log("settings: %s = %s is not a key Kerosene can use; using %s", ui::hotkeyIniKey(h), v.c_str(),
                       ui::keyName(ui::autoHotkey(h)).c_str());
@@ -77,12 +77,24 @@ void load() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
         std::string who;
-        if (!s.keys[i] || !ui::reservedKey(s.keys[i], &who)) continue;
+        if (s.keys[i] <= 0 || !ui::reservedKey(s.keys[i], &who)) continue;
         const std::string was = ui::keyName(s.keys[i]);
         s.keys[i] = 0;
         util::log("settings: %s = %s is %s; using %s instead", ui::hotkeyIniKey(h), was.c_str(), who.c_str(),
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
+    }
+    s.toastOn = ini.geti("toast_on", s.toastOn) != 0;
+    s.toastSize = std::max(0, std::min(3, ini.geti("toast_size", s.toastSize)));
+    s.toastColor = std::max(0, std::min(5, ini.geti("toast_color", s.toastColor)));
+    s.toastSeconds = std::max(1, std::min(10, ini.geti("toast_seconds", s.toastSeconds)));
+    s.toastX = std::max(0.f, std::min(0.90f, ini.getf("toast_x", s.toastX)));
+    s.toastY = std::max(0.f, std::min(0.90f, ini.getf("toast_y", s.toastY)));
+    s.muteInput = ini.geti("mute_input", s.muteInput) != 0;
+    {
+        const std::string bk = util::lower(util::trim(ini.get("bind_key", "delete")));
+        const int vk = ui::keyFromName(bk);
+        if (vk) s.bindKey = vk;
     }
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
@@ -106,11 +118,19 @@ void save() {
     ini.setf("text_nudge", s.textNudge);
     ini.seti("experimental", s.experimental);
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
-        ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
+        ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : s.keys[i] < 0 ? std::string("none") : std::string("auto"));
+    ini.seti("toast_on", s.toastOn);
+    ini.seti("toast_size", s.toastSize);
+    ini.seti("toast_color", s.toastColor);
+    ini.seti("toast_seconds", s.toastSeconds);
+    ini.setf("toast_x", s.toastX);
+    ini.setf("toast_y", s.toastY);
+    ini.seti("mute_input", s.muteInput);
+    ini.set("bind_key", ui::keyName(s.bindKey));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
-                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
+                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, none (unassigned, not for menu_key) or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
                      "# F5/F8/F4/F11/F12 under larp). Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2).\n");
 }
 
@@ -119,6 +139,7 @@ int buildMenu() {
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
     int keysM = ui::create("Hotkeys", "hotkeys");
+    int notifM = ui::create("Notifications", "notifications");
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
     g_languageChoice = s.language == "zh-CN" ? 1 : 0;
@@ -149,6 +170,10 @@ int buildMenu() {
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .toggle("Clean Recording Mode", &s.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
+        .toggle("Mute Game Input While Open", &s.muteInput,
+                "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
+                "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
+        .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
@@ -175,6 +200,8 @@ int buildMenu() {
             ui::settings = ui::Settings{};
             ui::settings.experimental = keep.experimental;
             for (int i = 0; i < int(ui::Hotkey::Count); ++i) ui::settings.keys[i] = keep.keys[i];  // Hotkeys has its own reset
+            ui::settings.bindKey = keep.bindKey;
+            ui::settings.muteInput = keep.muteInput;
             save();
             util::notify("Menu UI reset");
         })
@@ -190,6 +217,7 @@ int buildMenu() {
             bodyshape::off();
             addons::shutdown();
             ui::close();
+            extras::releaseInput();
             g_unloaded = true;
             util::notify("Kerosene unloaded");
         })
@@ -240,10 +268,32 @@ int buildMenu() {
                      })
                 .val([h] {
                     if (g_waiting == int(h) && ui::capturingKey()) return std::string("Press a key...");
+                    if (ui::settings.keys[int(h)] < 0) return std::string("None");
                     const std::string name = ui::keyName(ui::hotkey(h));
                     return ui::settings.keys[int(h)] ? name : name + " (auto)";
                 });
         }
+        for (int i = 1; i < int(ui::Hotkey::Count); ++i) {
+            const ui::Hotkey h = ui::Hotkey(i);
+            m.action(std::string("Clear ") + ui::hotkeyLabel(h), "Leaves this hotkey unassigned: no key does it until you pick one again.", [h] {
+                ui::settings.keys[int(h)] = -1;
+                save();
+                util::notify("%s: no key", ui::hotkeyLabel(h));
+                ui::refresh();
+            });
+        }
+        m.action("Assign Key To Option", "The key you press on a highlighted action in the menu to bind a key to it. Press this, then the key.", [] {
+                ui::captureKey([](int vk) {
+                    if (!vk) return ui::refresh();
+                    std::string who;
+                    if (ui::reservedKey(vk, &who)) { util::notify("%s is %s: pick another key", ui::keyName(vk).c_str(), who.c_str()); return ui::refresh(); }
+                    ui::settings.bindKey = vk;
+                    save();
+                    util::notify("Assign Key To Option: %s", ui::keyName(vk).c_str());
+                    ui::refresh();
+                });
+            })
+            .val([] { return ui::capturingKey() ? std::string("Press a key...") : ui::keyName(ui::settings.bindKey); });
         m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
                  "F5 / F8 / F4 / F11 / F12 under larp (it uses F6, F7, F9 and F10).", [] {
                 for (int& k : ui::settings.keys) k = 0;
@@ -253,12 +303,44 @@ int buildMenu() {
                              ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
                 ui::refresh();
             })
+            .action("Clear All Hotkeys", "Leaves every hotkey except Open / Close Menu unassigned (no key does anything). Pick a key again to assign one.", [] {
+                for (int i = 1; i < int(ui::Hotkey::Count); ++i) ui::settings.keys[i] = -1;
+                save();
+                util::notify("All hotkeys cleared (the menu key stays)");
+                ui::refresh();
+            })
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
                   [] { return std::string("RB + Left"); })
             .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus; larp F6 (mouse), "
                   "F7 (first person), F9 and F10 (GIMZZY's build F2 too). Those keys can't be hotkeys.",
                   [] { return std::string(ui::layerName()); });
     };
+
+    // Notifications
+    {
+        static const std::vector<std::string> kSizes = {"Small", "Medium", "Large", "Huge"};
+        static const std::vector<std::string> kColors = {"Menu Theme", "Dark", "Black", "Midnight Blue", "Wine", "Forest"};
+        ui::get(notifM)
+            .toggle("Show Notifications", &s.toastOn, "Switch the messages off completely (they are still written to ViceHook.log).", persist)
+            .list("Text Size", &s.toastSize, kSizes, "Size of the message text. The bar always fits the text.", persist)
+            .list("Bar Colour", &s.toastColor, kColors, "Menu Theme follows the colour you picked in Accent Color.", persist)
+            .integer("Show For", &s.toastSeconds, 1, 10, 1, "%d s", "How long each message stays on screen.", persist)
+            .real("Position X", &s.toastX, 0.0f, 0.90f, 0.005f, "%.3f", "Horizontal position (0 = left edge).", persist)
+            .real("Position Y", &s.toastY, 0.0f, 0.90f, 0.005f, "%.3f", "Vertical position (0 = top edge). Messages stack downwards from here.", persist)
+            .action("Test Notification", "Shows a sample message with the current settings.", [] {
+                const bool was = ui::settings.toastOn;
+                ui::settings.toastOn = true;
+                toasts::push("This is a test notification");
+                ui::settings.toastOn = was;
+            })
+            .action("Reset Notifications", "Back to the defaults: on, medium text, menu colour, 3 seconds, top left.", [] {
+                const ui::Settings d;
+                ui::settings.toastOn = d.toastOn; ui::settings.toastSize = d.toastSize; ui::settings.toastColor = d.toastColor;
+                ui::settings.toastSeconds = d.toastSeconds; ui::settings.toastX = d.toastX; ui::settings.toastY = d.toastY;
+                save();
+                util::notify("Notifications reset");
+            });
+    }
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
         m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })

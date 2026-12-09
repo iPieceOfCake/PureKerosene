@@ -349,6 +349,32 @@ int create(const char* title, const char* image) {
     return int(g_menus.size() - 1);
 }
 Menu& get(int id) { return g_menus[size_t(id)]; }
+// ---- key binds: an action row bound to a key runs when that key is pressed with the menu closed ----------------
+namespace {
+std::vector<std::pair<std::string, int>> g_binds;  // bindId -> virtual key
+bool g_bindsLoaded = false;
+std::wstring bindsPath() { return util::dataDir() + L"binds.ini"; }
+int boundKey(const std::string& id) {
+    for (const auto& b : g_binds) if (b.first == id) return b.second;
+    return 0;
+}
+void bindsSave() {
+    util::Ini ini;
+    for (const auto& b : g_binds) ini.seti(b.first, b.second);
+    ini.save(bindsPath(), "# Kerosene key binds (written by the menu): <page>|<row> = virtual key code.\n"
+                          "# Highlight an action in the menu, press the Assign Key key (Menu Settings > Hotkeys), then the key you want.\n");
+}
+}  // namespace
+void bindsLoad() {
+    if (g_bindsLoaded) return;
+    g_bindsLoaded = true;
+    util::Ini ini;
+    ini.load(bindsPath());
+    for (const auto& p : ini.kv) {
+        const int vk = atoi(p.second.c_str());
+        if (vk > 0 && vk < 256) g_binds.emplace_back(p.first, vk);
+    }
+}
 static void refreshThemeLists(const std::vector<std::string>& names) {
     for (Menu& m : g_menus)
         for (Item& it : m.items)
@@ -362,6 +388,7 @@ static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
     it.type = t;
     it.label = i18n::tr(label);
     it.desc = i18n::tr(desc);
+    if (t == Type::Action) it.bindId = m.title + "|" + it.label;
     return it;
 }
 Menu& Menu::action(std::string l, std::string d, std::function<void()> fn) {
@@ -486,6 +513,8 @@ const int kSpare[] = {VK_F5, VK_F4, VK_F12, VK_F11, VK_F8, VK_F3, VK_F6, VK_F9, 
 
 std::function<void(int)> g_captureDone;
 bool g_capturing = false;
+bool g_captureAny = false;  // captureKeyAny: any key, not only the hotkey list
+std::string g_bindPrompt;   // the row a key is being bound to (drawn as a pop-up while capturing)
 int g_captured = -1;        // set by the keyboard handler, handed to g_captureDone on the UI fiber
 double g_captureSince = 0;
 int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
@@ -525,6 +554,22 @@ int keyFromName(const std::string& name) {
     for (const KeyName& k : kKeyNames) if (util::lower(k.name) == n) return k.vk;
     return 0;
 }
+std::string bindKeyName(int vk) {
+    if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num " + std::to_string(vk - VK_NUMPAD0);
+    if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) return std::string(1, char(vk));
+    for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;
+    switch (vk) {
+    case VK_SPACE: return "Space"; case VK_TAB: return "Tab"; case VK_RETURN: return "Enter"; case VK_INSERT: return "Insert";
+    case VK_UP: return "Up"; case VK_DOWN: return "Down"; case VK_LEFT: return "Left"; case VK_RIGHT: return "Right";
+    case VK_DECIMAL: return "Num ."; case VK_CAPITAL: return "Caps Lock"; case VK_NUMLOCK: return "Num Lock";
+    default: break;
+    }
+    char buf[64] = {};
+    const UINT sc = MapVirtualKeyA(UINT(vk), MAPVK_VK_TO_VSC);
+    if (sc && GetKeyNameTextA(LONG(sc << 16), buf, sizeof buf) > 0) return buf;
+    return util::fmt("Key %d", vk);
+}
 bool reservedKey(int vk, std::string* who) {
     if (underDarner() && (vk == VK_F1 || vk == VK_F2 || vk == VK_F3 || vk == VK_F7 || vk == VK_F8)) {
         if (who) *who = vk == VK_F1 ? "darner's settings menu" : vk == VK_F2 ? "darner's what-limits-fps line"
@@ -548,6 +593,7 @@ int autoHotkey(Hotkey h) {
 // another hotkey, or an automatic one before it, has that) the first spare nobody has. Two hotkeys never share a key.
 int hotkey(Hotkey h) {
     const int i = int(h);
+    if (settings.keys[i] < 0 && h != Hotkey::Menu) return 0;  // cleared: no key at all
     if (pickedKey(settings.keys[i])) return settings.keys[i];
     int used[int(Hotkey::Count)] = {}, n = 0;
     for (int j = 0; j < int(Hotkey::Count); ++j)
@@ -569,7 +615,12 @@ void captureKey(std::function<void(int)> done) {
     g_captureDone = std::move(done);
     g_captured = -1;
     g_captureSince = util::now();
+    g_captureAny = false;
     g_capturing = true;
+}
+void captureKeyAny(std::function<void(int)> done) {
+    captureKey(std::move(done));
+    g_captureAny = true;
 }
 bool capturingKey() { return g_capturing; }
 
@@ -579,6 +630,11 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
     if (g_capturing && !isUp) {
         if (wasDown || isPadKey(int(key))) return;  // auto-repeat (the Enter that started it), pad buttons
         if (key == VK_ESCAPE) g_captured = 0;
+        else if (g_captureAny) {
+            if (key >= 8 && key != VK_SHIFT && key != VK_CONTROL && key != VK_MENU && key != VK_LSHIFT && key != VK_RSHIFT &&
+                key != VK_LCONTROL && key != VK_RCONTROL && key != VK_LMENU && key != VK_RMENU && key != VK_LWIN && key != VK_RWIN)
+                g_captured = int(key), g_swallowUp = int(key);
+        }
         else if (!keyName(int(key)).empty()) g_captured = int(key), g_swallowUp = int(key);
         return;  // a key that can't be a hotkey: keep waiting, and don't let it move the menu
     }
@@ -606,6 +662,8 @@ static void captureTick(double now) {
     if (got < 0 && now - g_captureSince > 10.0) got = 0;  // nothing pressed: give up
     if (got < 0) return;
     g_capturing = false;
+    g_captureAny = false;
+    g_bindPrompt.clear();
     g_captured = -1;
     auto done = std::move(g_captureDone);
     g_captureDone = nullptr;
@@ -1153,6 +1211,8 @@ void activate(Item& it) {
     }
 }
 
+void beginBind(Item& it);  // below
+
 void navigate() {
     if (g_nav.empty()) return;
     Frame& f = g_nav.back();
@@ -1178,6 +1238,10 @@ void navigate() {
             if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
             if (g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
+        }
+        if (settings.bindKey > 0 && g_pressedNow[settings.bindKey] && !g_capturing) {
+            Item& cur = items[size_t(f.sel)];
+            if (cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
     }
@@ -1265,6 +1329,10 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     case Type::Action:
     case Type::Info: {
         std::string v = it.value ? it.value() : std::string();
+        if (v.empty() && it.type == Type::Action && !it.bindId.empty()) {
+            const int bk = boundKey(it.bindId);
+            if (bk) v = "[" + bindKeyName(bk) + "]";
+        }
         if (!v.empty()) {
             v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
             text(v, right, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
@@ -1613,7 +1681,56 @@ void hideFromCapture(bool on) {
 }
 int captureState() { return g_capState; }
 
+
+// ---- key binds: starting one, running them, the pop-up -----------------------------------------------------------
+namespace {
+void beginBind(Item& it) {
+    const std::string id = it.bindId, label = it.label;
+    g_bindPrompt = label;
+    captureKeyAny([id, label](int vk) {
+        if (vk == 0) { util::toast("Key bind cancelled"); return; }
+        if (vk == VK_BACK) {
+            g_binds.erase(std::remove_if(g_binds.begin(), g_binds.end(), [&](const auto& b) { return b.first == id; }), g_binds.end());
+            bindsSave();
+            util::notify("%s: key cleared", label.c_str());
+            return;
+        }
+        std::string who;
+        if (reservedKey(vk, &who)) { util::notify("%s is %s: pick another key", bindKeyName(vk).c_str(), who.c_str()); return; }
+        for (int h = 0; h < int(Hotkey::Count); ++h)
+            if (hotkey(Hotkey(h)) == vk) { util::notify("%s is the %s key: pick another", bindKeyName(vk).c_str(), hotkeyLabel(Hotkey(h))); return; }
+        if (vk == settings.bindKey) { util::notify("%s is the Assign Key key: pick another", bindKeyName(vk).c_str()); return; }
+        g_binds.erase(std::remove_if(g_binds.begin(), g_binds.end(), [&](const auto& b) { return b.first == id || b.second == vk; }), g_binds.end());
+        g_binds.emplace_back(id, vk);
+        bindsSave();
+        util::notify("%s bound to %s", label.c_str(), bindKeyName(vk).c_str());
+    });
+}
+
+// A bound key pressed with the menu closed runs its row (the row's own function, as if selected).
+void fireBinds() {
+    if (g_open || g_text.active || g_capturing || g_binds.empty()) return;
+    for (const auto& b : std::vector<std::pair<std::string, int>>(g_binds)) {
+        if (!g_pressedNow[b.second]) continue;
+        for (Menu& m : g_menus)
+            for (Item& it : m.items)
+                if (it.type == Type::Action && it.bindId == b.first) { activate(it); goto next; }
+    next:;
+    }
+}
+
+void drawBindPrompt() {
+    if (!g_capturing || g_bindPrompt.empty()) return;
+    const float size = 0.026f, w = 0.46f, h = 0.15f, x = 0.5f - w * 0.5f, y = 0.42f;
+    drawRect(x, y, w, h, 0x0B0D12F0);
+    drawRect(x, y, w, 0.004f, accent());
+    drawText(("Press the key you want to bind to  " + g_bindPrompt).c_str(), 0.5f, y + 0.035f, size, 0xFFFFFFFF, 1);
+    drawText("ESC (Escape) to exit   |   Backspace to clear the key", 0.5f, y + 0.095f, size * 0.8f, 0xB8BCC8FF, 1);
+}
+}  // namespace
+
 void tick(double now, float dt) {
+    bindsLoad();
     displayCaptureTick(now);
     updateInput(now);
     captureTick(now);
@@ -1624,6 +1741,7 @@ void tick(double now, float dt) {
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
+        else fireBinds();
         if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
         else g_blockLinger = false;
     }
@@ -1642,6 +1760,7 @@ void tick(double now, float dt) {
     static double nextMetrics = 0;
     if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
     if (g_fade > 0.001f) drawMenu();
+    drawBindPrompt();
 }
 
 }  // namespace ui

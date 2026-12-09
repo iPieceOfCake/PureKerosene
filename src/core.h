@@ -167,6 +167,7 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
+    std::string bindId;                  // Action rows: "<page>|<label>", the key a player can bind to it
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -238,7 +239,16 @@ struct Settings {
     bool showHints = true;      // footer key hints
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
-    int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
+    int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey()); -1: none (not for the menu key)
+    // Notifications (Kerosene draws its own, sized to the text)
+    bool toastOn = true;
+    int toastSize = 1;          // 0 small .. 3 huge
+    int toastColor = 0;         // 0 follows the menu theme
+    int toastSeconds = 3;
+    float toastX = 0.010f, toastY = 0.040f;
+    // Mute the game's input while the menu is open (keyboard is always blocked; this adds the controller)
+    bool muteInput = false;
+    int bindKey = 0x2E;         // VK_DELETE: on a highlighted action row it starts "bind a key to this"
 };
 extern Settings settings;
 
@@ -260,6 +270,11 @@ bool underDarner();                         // the game runs in darner (not VIct
 const char* layerName();                    // "VIctory", "darner", "larp (CNF)"
 // The next key pressed goes to `done` (0: Esc, cancelled), not to the menu. Runs on the UI fiber.
 void captureKey(std::function<void(int)> done);
+// Like captureKey but any key can be picked (numpad, letters...): 0 = Esc, VK_BACK = clear.
+void captureKeyAny(std::function<void(int)> done);
+std::string bindKeyName(int vk);            // name of any key, for the key binds
+// Key binds on action rows: a key bound to a row runs it while the menu is closed. Saved in Kerosene\binds.ini.
+void bindsLoad();
 bool capturingKey();
 // Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
 // Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
@@ -306,3 +321,9 @@ void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals
+
+// Notifications drawn by Kerosene itself (toasts.cpp).
+namespace toasts {
+void push(const char* text);
+void draw();
+}  // namespace toasts

@@ -25,6 +25,7 @@ void buildMenus() {
     const int visualsM = visuals::buildMenu();
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
+    const int itemsM = extras::buildItems();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
 
@@ -47,6 +48,7 @@ void buildMenus() {
         .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, hide from capture.")
         .link("Time & Weather", timeM, "Slow motion, time-of-day scrubber, weather.")
         .link("Mission", mission, "Force a mission fail.")
+        .link("Item Spawner", itemsM, "Put an Apple, Protein Bar, Protein Shake or Raine water in your hand, used at once with its buff.")
         .link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.")
         .link("Menu Settings", settingsM, "Position, colours, hotkeys, clean recording mode, diagnostics.");
 }
@@ -124,12 +126,14 @@ void uiMain() {
             lab::tick(now);
             bodyshape::tick(now);
             addons::tick(now, dt);
+            extras::tick(now);
             npc::drawHud();
             freecam::drawHud();
             noclip::drawHud();
             visuals::draw();
             speedometer::draw();
         }
+        toasts::draw();
         WAIT(0);
     }
 }
