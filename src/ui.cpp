@@ -1817,8 +1817,12 @@ void pauseFrame(double now, float dt) {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
     }
-    if (g_open) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-    padmute::set(g_open && settings.muteInput);
+    // After the menu closes, keep the game blocked until the menu's buttons are let go: a B that closed the menu must not
+    // also reach GTA's pause menu as a new press (the same linger the script thread's tick uses).
+    if (!g_open && !(g_blockLinger && anyMenuKeyHeld())) g_blockLinger = false;
+    const bool hold = g_open || (g_blockLinger && anyMenuKeyHeld());
+    if (hold) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+    padmute::set(hold && settings.muteInput);
     pausedraw::begin();
     animateAndDraw(now, dt);
     toasts::draw();
