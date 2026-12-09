@@ -24,22 +24,68 @@ void heal() {
     }
 }
 
+// Wanted (0.10.1, Gamen0ut, pull request #58). Six stars: the game's cap is 5, and the wanted score is capped too, one point
+// under the 6-star threshold (17011), so a raise to 6 stopped at 5. When the game gives the 6th star itself, a script calls
+// SET_MAX_WANTED_LEVEL(6) and _SET_MAX_WANTED_LEVEL_2(20000) (traced in game: the "_2" native sets the score cap, not a
+// level), so level 6 makes the same two calls; any lower level puts the 5-star cap back. Checked in game (larp): from 0
+// stars, 6 stars on the HUD. research/wanted/NOTES.md.
+constexpr int kSixStarScoreCap = 20000;
+bool g_sixCap = false;          // the cap is at 6 (Set Wanted Level 6)
+bool g_lockWanted = false;      // Lock Wanted Level
+int g_lockedWanted = 0;
+double g_nextWantedLock = 0;
+
+void sixCapOff() {
+    if (!g_sixCap) return;
+    g_sixCap = false;
+    if (!S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(5);
+}
 void setWanted(int level) {
     Ped p = game::me();
+    level = std::max(0, std::min(6, level));
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (level == 6) {
+        PLAYER::SET_MAX_WANTED_LEVEL(6);
+        PLAYER::_SET_MAX_WANTED_LEVEL_2(kSixStarScoreCap);
+        g_sixCap = true;
+    } else {
+        sixCapOff();
+    }
     if (level > 0) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);  // only raises, hence the clear first
 }
 
 void neverWantedChanged() {
     Ped p = game::me();
     if (S.neverWanted) {
+        g_sixCap = false;
         g_savedMaxWanted = PLAYER::GET_MAX_WANTED_LEVEL();
         PLAYER::SET_MAX_WANTED_LEVEL(0);
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
     } else {
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
-        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? g_savedMaxWanted : 5);
+        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? std::min(g_savedMaxWanted, 5) : 5);  // a 6 left by a 6-star chase: back to 5
     }
+}
+
+// Lock Wanted Level: the level is set back within a second when it moves. Never Wanted wins over it.
+void wantedLockTick(const Ped& p, double now) {
+    if (!g_lockWanted || S.neverWanted || now < g_nextWantedLock) return;
+    g_nextWantedLock = now + 1.0;
+    const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
+    if (lv != g_lockedWanted) {
+        util::log("player: wanted level %d while locked: back to %d", lv, g_lockedWanted);
+        setWanted(g_lockedWanted);
+    }
+}
+std::string wantedText() {
+    static double s_next = 0;
+    static std::string s_text;
+    const double t = util::now();
+    if (t < s_next) return s_text;
+    s_next = t + 0.5;
+    if (S.neverWanted) return s_text = i18n::tr("never");
+    const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
+    return s_text = util::fmt(i18n::tr(lv == 1 ? "%d star" : "%d stars").c_str(), lv) + (g_lockWanted ? " " + i18n::tr("(locked)") : std::string());
 }
 }  // namespace
 
@@ -323,20 +369,14 @@ int buildMenu() {
     // Rows run in the order a player reaches for them: survival, wanted level, money, then movement, stealth and the rest.
     // Cash & Bank is a page of its own: ten rows used in bursts, not every minute.
     const int cashM = ui::create("Cash & Bank");
+    const int wantedM = ui::create("Wanted Level", "wanted");
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
-        .action("Clear Wanted Level", "Clears your current wanted level.", [] {
-            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
-            util::notify("Wanted level cleared");
-        })
-        .integer("Wanted Level", &S.wanted, 0, 5, 1, "%d stars", "Pick a level, then use Set Wanted Level.")
-        .action("Set Wanted Level", "Clears, then raises your wanted level to the value above.", [] {
-            setWanted(S.wanted);
-            util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
-        })
+        .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, or lock it.")
+        .val(wantedText)
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
     extras::playerRows(ui::get(id));
     noclip::toggleRow(ui::get(id));
@@ -365,6 +405,32 @@ int buildMenu() {
             game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
             util::notify("Brought the other character");
         });
+    // ---- Wanted Level page (0.10.1, Gamen0ut, pull request #58) ----
+    ui::get(wantedM)
+        .info("Wanted Level", "Your wanted level now.", wantedText)
+        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars. Wins over Lock Wanted Level.",
+                changed(&State::neverWanted))
+        .action("Clear Wanted Level", "Clears your current wanted level (and puts the usual 5-star cap back after 6 stars). During "
+                "a chase the police may still have the crime and come back at a lower level: Never Wanted ends it for good.", [] {
+            sixCapOff();
+            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
+            if (g_lockWanted) g_lockedWanted = 0;
+            util::notify("Wanted level cleared");
+        })
+        .integer("Stars", &S.wanted, 0, 6, 1, "%d", "Pick a level, then Set Wanted Level. 6 is the sixth star, above the game's "
+                 "usual cap of 5, the way the game allows it at its highest level.")
+        .action("Set Wanted Level", "Clears, then raises your wanted level to the stars above.", [] {
+            if (S.neverWanted) return util::notify("Never Wanted is on: turn it off first");
+            setWanted(S.wanted);
+            if (g_lockWanted) g_lockedWanted = S.wanted;
+            util::notify(S.wanted == 1 ? "Wanted level %d star" : "Wanted level %d stars", S.wanted);  // the game applies it a moment later
+        })
+        .toggle("Lock Wanted Level", &g_lockWanted, "Keeps your wanted level where it is now (or where Set Wanted Level puts it) "
+                "whatever you do: stars you'd earn or lose are set back within a second. Never Wanted wins over it.", [] {
+            if (!g_lockWanted) return;
+            g_lockedWanted = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
+            util::notify("Wanted level locked on %d", g_lockedWanted);
+        });
     // ---- Cash & Bank page: cashbank.cpp ----
     cashbank::fill(cashM);
     return id;
@@ -373,6 +439,7 @@ int buildMenu() {
 void tick(double now) {
     Ped p = game::me();
     if (!p.valid()) return;
+    wantedLockTick(p, now);
     S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;
