@@ -33,6 +33,12 @@ Fuel natives (MIT) - letilav0/VISE (docs/re-deep/vehicle-physics-controls-1.0.2.
   _GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL 0x9D3825FF88C2ACF0. Kerosene's code (src/fuel.cpp) is its own.
   https://github.com/letilav0/VISE
 
+Relationship and Criminal Profile (MIT) - oakboat/gta6master (src/player_progress.cpp)
+  Relationship (0.10.1, pull request #57) sets Jason and Lucia's relationship the way gta6master does: the relationship
+  object's range widened for the set call and put back at once, then the matching grade. Criminal Profile (pull requests
+  #35 and #55) picks gta6master's scores for each profile (0, -26, -56, -85). Kerosene's code (src/relationship.cpp,
+  src/criminal.cpp) is its own. The name of the Irredeemable condition (3) is from worldsmith (above).
+
 Weapon carry limits (MIT) - letilav0/VISE (docs/re-deep/inventory-weapons-combat-1.0.2.1) and KillianG/gta6-cheat-menu.
   Loadouts and the lab's carry commands use VISE's finding of the weapon give request and the carry-limit fields
   for game build 1.0.2.1 (CInventory + 0x190: long guns +0x234, handguns +0x238, the third kind +0x244), and

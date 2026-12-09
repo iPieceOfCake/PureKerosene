@@ -461,6 +461,7 @@ int buildMenu() {
         .info("Wanted Level", "The Wanted Level page, 6 stars and Lock Wanted Level: Gamen0ut, pull request #58.")
         .info("Criminal Profile", "The temperament score and its setter: lixiangwuxian (github.com/lixiangwuxian), pull request #35. "
               "Irredeemable and the lock: Gamen0ut, pull request #55.")
+        .info("Relationship", "Set past the story's range, with a lock: Gamen0ut, pull request #57, after oakboat/gta6master (MIT).")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.")
         .info("Customization", "Customized by " PUREKEROSENE_AUTHOR ".", [] { return std::string(PUREKEROSENE_AUTHOR); });

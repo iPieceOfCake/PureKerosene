@@ -149,6 +149,14 @@ std::string current(int who);   // 0 Jason, 1 Lucia: "Professional (0)", "" when
 void tick(double now);
 int buildMenu();
 }  // namespace criminal
+// Relationship (relationship.cpp, 0.10.1, Gamen0ut #57): Jason and Lucia's relationship, 0 to 100, with a lock. UI fiber.
+namespace relation {
+bool supported();       // can be set (game build 1.0.2.1, MSVC build)
+float current();        // the game's value, -1 when it can't be read
+std::string status();   // "69 (the story allows 22 to 69)"
+void tick(double now);
+int buildMenu();
+}  // namespace relation
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

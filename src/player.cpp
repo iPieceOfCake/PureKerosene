@@ -371,6 +371,7 @@ int buildMenu() {
     const int cashM = ui::create("Cash & Bank");
     const int wantedM = ui::create("Wanted Level", "wanted");
     const int criminalM = criminal::buildMenu();
+    const int relationM = relation::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
@@ -380,7 +381,20 @@ int buildMenu() {
         .val(wantedText)
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.")
         .link("Criminal Profile", criminalM, "Jason's and Lucia's criminal profile, from Professional to Irredeemable: set it, "
-              "fine-tune its score, or lock it.");
+              "fine-tune its score, or lock it.")
+        .link("Relationship", relationM, "Jason and Lucia's relationship, from 0 to 100: see it, set it past what the story "
+              "allows, or lock it.")
+        .val([] {
+            static double s_next = 0;
+            static std::string s_text;
+            const double t = util::now();
+            if (t >= s_next) {
+                s_next = t + 1.0;
+                const float v = relation::current();
+                s_text = v >= 0.f && v <= 100.f ? util::fmt("%.0f", v) : std::string();
+            }
+            return s_text;
+        });
     extras::playerRows(ui::get(id));
     noclip::toggleRow(ui::get(id));
     ui::get(id)
