@@ -417,6 +417,9 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup)
     // No trackers (0.9.2): many factory presets fit one, and so does every police preset. Taken off over the next
     // frames (vtrackers::tick); a plain spawn may be put on a tracker-free preset, a police / captured version keeps its own.
     if (vtrackers::enabled()) vtrackers::watch(v, !setup.empty(), label);
+    // No Key Needed (0.10.1): unlocked and its immobilizer cleared on the UI fiber (vnokey::tick), so it starts without
+    // the Key Cloner.
+    if (vnokey::enabled()) vnokey::watch(v);
     g_last = v;
     g_lastName = label;
 
@@ -652,6 +655,9 @@ int buildSpawner() {
                     "with the game's own remove call and checked again 1.5 s and 5 s later. If it won't come off, a plain "
                     "spawn gets one of its model's tracker-free presets (paint and trim can differ); a police version keeps its "
                     "look. Vehicle Options > Remove Tracker does it for the car you're in."))
+            .toggle("No Key Needed", &vnokey::enabled(), "Every vehicle you spawn starts without the Key Cloner, at any point "
+                    "in the story: no \"Clone Key\", the engine starts. Kerosene unlocks it and clears its immobilizer as it "
+                    "appears (and again 1 s and 4 s later). Vehicle Options > Unlock (No Key) does it for the car you're in.")
             .integer("Spawn Limit", &g_limit, 2, 50, 1, "%d", "With Despawn Previous off: the most spawned vehicles kept. "
                      "Spawning one more deletes the oldest (never the one you're in).")
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] {
@@ -724,6 +730,14 @@ int buildOptions() {
             if (now >= s_next || v != s_v) { s_next = now + 0.5; s_v = v; s_text = vtrackers::status(v); }
             return s_text;
         })
+        .action("Unlock (No Key)", "Lets you start the car you're in without the Key Cloner: unlocks it and clears its "
+                "immobilizer, so \"Clone Key\" goes away and the engine starts. Works on any car, at any point in the story.", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            if (!vnokey::supported()) return util::notify("Unlock needs natives this game build doesn't have");
+            vnokey::unlock(v);
+            util::notify("Unlocked: no key needed");
+        })
         .action("Instant Repair", "Fix engine, body and fuel tank, and wash it.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) { repair(v); util::notify("Vehicle repaired"); }
@@ -732,7 +746,24 @@ int buildOptions() {
             Vehicle v = needVehicle();
             if (v.valid()) for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
         })
-        .toggle("Auto Repair", &g_autoRepair, "Keep the vehicle you're in fully repaired.");
+        .toggle("Auto Repair", &g_autoRepair, "Keep the vehicle you're in fully repaired.")
+        .action("Refuel", "Fills the tank of the vehicle you're in. Value: the fuel in it now, as the game counts it.", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            if (!vfuel::refuel(v)) return util::notify("Refuel needs a native this game build doesn't have");
+            util::notify("Refuelled");
+        })
+        .val([] {
+            static double s_next = 0;
+            static Vehicle s_v;
+            static std::string s_text;
+            const double now = util::now();
+            const Vehicle v = game::vehicle();
+            if (now >= s_next || v != s_v) { s_next = now + 0.5; s_v = v; s_text = vfuel::status(v); }
+            return s_text;
+        })
+        .toggle("Infinite Fuel", &vfuel::infinite(), "The vehicle you're in never runs out of fuel: its tank is kept full "
+                "(any vehicle you get into while this is on). Off: it burns fuel again from where it is.");
     extras::vehicleRows(ui::get(id));
     ui::get(id)
         .toggle("Indestructible", &g_god, "Your vehicle can't be damaged and its tyres can't burst.", [] {
@@ -804,6 +835,8 @@ int buildOptions() {
 
 void tick(double now) {
     vtrackers::tick(now);
+    vnokey::tick(now);
+    vfuel::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];

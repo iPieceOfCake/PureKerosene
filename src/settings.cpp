@@ -456,6 +456,8 @@ int buildMenu() {
               "idea of Saved NPCs: woxa99 (github.com/woxa99), pull request #20.")
         .info("Focus", "Refill Focus and the special-ability natives behind Unlimited Focus, checked in game: Gamen0ut (github.com/Gamen0ut), "
               "pull request #56.")
+        .info("Fuel and No Key", "No Key Needed, Unlock (No Key), Refuel and Infinite Fuel: Gamen0ut, pull request #54, after "
+              "oakboat/gta6master and VISE (both MIT).")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.")
         .info("Customization", "Customized by " PUREKEROSENE_AUTHOR ".", [] { return std::string(PUREKEROSENE_AUTHOR); });

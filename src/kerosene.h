@@ -234,6 +234,24 @@ bool& enabled();                          // Vehicle Spawner > No Trackers (on b
 std::string status(const Vehicle& v);     // "None", "Fitted", "?" (can't be read), "" (no vehicle)
 bool presetHasTracker(uint32_t preset);
 }  // namespace vtrackers
+// No Key Needed (nokey.cpp, 0.10.1, Gamen0ut #54): spawned cars start without the Key Cloner (lock state 1, immobilizer
+// bits cleared). UI fiber only (vehicles::tick, menu actions).
+namespace vnokey {
+bool supported();
+bool unlock(const Vehicle& v);      // the car you're in, now (Vehicle Options > Unlock (No Key))
+void watch(const Vehicle& v);       // a new spawn: unlocked on the next tick, again 1 s and 4 s later
+void tick(double now);
+bool& enabled();                    // Vehicle Spawner > No Key Needed (on by default)
+}  // namespace vnokey
+// Fuel (fuel.cpp, 0.10.1, Gamen0ut #54): Refuel and Infinite Fuel for the vehicle you're in. UI fiber only.
+namespace vfuel {
+bool supported();
+bool read(const Vehicle& v, float* capacity, float* level);
+std::string status(const Vehicle& v);  // "73%", "?" (can't read), "" (no vehicle)
+bool refuel(const Vehicle& v);
+bool& infinite();                      // Vehicle Options > Infinite Fuel
+void tick(double now);
+}  // namespace vfuel
 namespace vehicles {
 int buildSpawner();
 int buildOptions();
