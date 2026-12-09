@@ -1,6 +1,10 @@
 // Kerosene - notifications. Drawn by Kerosene itself (not ViceHook's corner bar) so they can be switched off, sized,
 // coloured and moved (Menu Settings > Notifications), and the bar is never wider than its text.
 #include "kerosene.h"
+#include "pausedraw.h"
+#define drawRect pausedraw::rect
+#define drawText pausedraw::text
+#define drawImage pausedraw::image
 
 namespace toasts {
 namespace {

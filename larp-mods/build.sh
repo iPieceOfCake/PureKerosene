@@ -5,5 +5,5 @@ set -e
 cd "$1"; mkdir -p build
 python3 -m ziglang dlltool -d sdk/vicehook/ViceHook.def -l build/libViceHook.a -m i386:x86-64
 ls src/*.cpp | xargs -P 8 -I{} sh -c 'python3 -m ziglang c++ -target x86_64-windows-gnu -std=c++17 -O2 -fms-extensions -D_CRT_SECURE_NO_WARNINGS -Isdk/vicehook/inc -Isrc -c {} -o build/$(basename {} .cpp).o'
-python3 -m ziglang c++ -target x86_64-windows-gnu -shared -O2 build/*.o build/libViceHook.a -luser32 -lgdi32 -o build/Kerosene.asi
+python3 -m ziglang c++ -target x86_64-windows-gnu -shared -O2 build/*.o build/libViceHook.a -luser32 -lgdi32 -lgdiplus -o build/Kerosene.asi
 ls -la build/Kerosene.asi

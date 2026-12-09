@@ -8,6 +8,10 @@
 // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "pausedraw.h"
+#define drawRect pausedraw::rect
+#define drawText pausedraw::text
+#define drawImage pausedraw::image
 #include <sstream>
 #include <atomic>
 #include <mutex>
@@ -1808,11 +1812,10 @@ void pauseFrame(double now, float dt) {
     }
     if (g_open) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
     padmute::set(g_open && settings.muteInput);
+    pausedraw::begin();
     animateAndDraw(now, dt);
     toasts::draw();
-    // Diagnostic marker: if this shows on the pause screen, drawing from this thread works.
-    rect(0.01f, 0.01f, 0.17f, 0.035f, 0xC00000E0);
-    text("KEROSENE PAUSE MODE", 0.095f, 0.0275f, th::TextFooter, 0xFFFFFFFF, 1);
+    pausedraw::end();
     static double s_nextLog = 0;
     if (now >= s_nextLog) { s_nextLog = now + 2.0; util::log("pause menu: frame (open %d, fade %.2f, pad %d)", g_open ? 1 : 0, g_fade, g_usingPad ? 1 : 0); }
     g_onPauseThread = false;

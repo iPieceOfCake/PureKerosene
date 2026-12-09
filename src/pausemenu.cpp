@@ -5,6 +5,7 @@
 // Keys come from a low-level keyboard hook of this thread's own (ViceHook's GetAsyncKeyState answers "nothing pressed" while
 // the game's input is blocked, and its keyboard handler runs on the stalled script thread).
 #include "kerosene.h"
+#include "pausedraw.h"
 #include <windows.h>
 #include <atomic>
 
@@ -45,11 +46,13 @@ DWORD WINAPI run(LPVOID) {
             ui::pauseFrame(now, float(std::min(0.1, std::max(0.0, now - last))));
         } else if (wasPaused) {
             wasPaused = false;
+            pausedraw::hide();
             util::log("pause menu: game running again");
         }
         last = now;
         Sleep(8);
     }
+    pausedraw::destroy();
     if (g_hook) UnhookWindowsHookEx(g_hook);
     g_hook = nullptr;
     return 0;
