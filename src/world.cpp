@@ -192,6 +192,54 @@ void clearNow() {
               g_clearWhat == 0 && ui::settings.experimental ? "on" : "off");
 }
 
+// ---- reveal map (0.10.1, Kyuhl, pull request #48) ----
+// SET_MINIMAP_FOW_REVEAL_COORDINATE(point, map) looks `map` up in the fog manager's table and does nothing for a hash
+// that isn't there, which is why every name tried up to 0.10.0 did nothing. Read from the running game (1.0.2.1), the
+// table holds a single fog map, 0x36548962 (its name isn't known). Reveals on it clear the pause map's fog (checked in
+// game, points 20-25 m apart, then the whole map). The cleared fog is kept in the save; the game's only way back,
+// RESET_MINIMAP_FOW, fogs the whole map again, explored parts included: so the row asks for a second press.
+// Every kFowStep metres over the map's extent, on the worker fiber, a few milliseconds of calls a frame (about 420,000
+// points: a time budget instead of #48's fixed 500 a frame, so it's as quick as the frame rate allows without a stutter).
+constexpr uint32_t kFogMap = 0x36548962u;
+constexpr float kFowStep = 25.f;
+// The map's extent: the 1,414 places in locations.txt span x -9832..3147, y -8000..8929; with a margin.
+constexpr float kMapX0 = -10500.f, kMapX1 = 3800.f, kMapY0 = -8700.f, kMapY1 = 9600.f;
+constexpr double kFrameBudget = 0.004, kConfirmWithin = 4.0;
+bool g_revealing = false;
+double g_revealAsked = -100;
+
+void revealMap() {
+    if (!game::nativeOk(0xA99134918CCB7BFDull)) return util::notify("Reveal Map: this game build doesn't have the native it needs");
+    if (g_revealing) return util::notify("Already revealing the map: give it a few seconds");
+    const double t = util::now();
+    if (t - g_revealAsked > kConfirmWithin) {
+        g_revealAsked = t;
+        return util::notify("Press Reveal Map again to clear the fog from the whole map. It can't be undone");
+    }
+    g_revealAsked = -100;
+    g_revealing = true;
+    util::notify("Revealing the map...");
+    jobs::post("Revealing the map", [] {
+        const double started = util::now();
+        int sent = 0, frames = 0;
+        double sliceEnd = util::now() + kFrameBudget;
+        for (float y = kMapY0; y <= kMapY1; y += kFowStep)
+            for (float x = kMapX0; x <= kMapX1; x += kFowStep) {
+                HUD::SET_MINIMAP_FOW_REVEAL_COORDINATE(game::vec(x, y, 0.f), kFogMap);
+                if ((++sent & 63) == 0 && util::now() >= sliceEnd) {  // the clock is read every 64 calls
+                    WAIT(0);
+                    ++frames;
+                    sliceEnd = util::now() + kFrameBudget;
+                }
+            }
+        MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, kFogMap);
+        util::log("world: reveal map: %d points over %.0f x %.0f m in %.1f s (%d frames)", sent, kMapX1 - kMapX0, kMapY1 - kMapY0,
+                  util::now() - started, frames);
+        util::notify("Map revealed: open the pause map");
+        g_revealing = false;
+    });
+}
+
 // ---- time & weather ----
 float g_speed = 1.0f;
 int g_speedPreset = 0;
@@ -278,8 +326,10 @@ int buildWorld() {
               [] { MISC::SET_GRAVITY_LEVEL(g_gravity); })
         .exp()
         .action("Reveal Map",
-                "Not possible yet: GTA VI's fog reveal native needs a fog-map hash, and none tried clears the pause map. The game "
-                "reveals the fog itself, so its scripts never show which hash it uses.", {}).na();
+                "Clears the fog from the whole pause map, in a few seconds. Press it twice: this can't be undone. It's saved with "
+                "your game, and the game can only bring the fog back for the entire map at once, places you explored yourself "
+                "included.",
+                [] { revealMap(); });
     return id;
 }
 

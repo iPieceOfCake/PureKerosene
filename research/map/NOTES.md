@@ -29,3 +29,12 @@ Goal: World > Reveal Map (clear the pause map's fog). Result: N/A in 0.8.0. The 
 4. `fowreset HASH` re-fogs that map, including what you explored: test only on a throwaway save.
 
 Lab: `fow HASH [R] [STEP]`, `fowreset HASH` (src/lab.cpp). HASH is 0x..., decimal, or a name (joaat).
+
+## Solved (2026-12-09, Kyuhl, pull request #48; in Kerosene 0.10.1)
+`SET_MINIMAP_FOW_REVEAL_COORDINATE` looks the fog map up by hash in the fog manager's table and silently does nothing for
+a hash that isn't there, which is why every name tried above did nothing. Read from the running game (1.0.2.1), the
+table holds a single fog map, **0x36548962** (its name isn't known). Reveals on it clear the pause map's fog (checked in
+game: points 20-25 m apart, then the whole map), followed by `_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, 0x36548962)`.
+The cleared fog is kept in the save; `RESET_MINIMAP_FOW` can only fog the whole map again, explored parts included.
+World > Reveal Map sends a point every 25 m over x -10500..3800, y -8700..9600 (about 420,000), on the worker fiber with
+a few milliseconds of calls a frame, and asks for a second press first.
