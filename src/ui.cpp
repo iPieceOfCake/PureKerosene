@@ -1796,6 +1796,7 @@ void pauseFrame(double now, float dt) {
         if (k >= 0xC3 && k <= 0xDA) continue;  // pad buttons: pollPad
         const int n = pausemenu::takePresses(k);
         g_down[k] = pausemenu::keyDown(k) && gameInFront();
+        if (n > 0) util::log("pause menu: key %d pressed (game window in front: %d, menu open: %d)", k, gameInFront() ? 1 : 0, g_open ? 1 : 0);
         if (n > 0 && gameInFront()) { g_presses[k] += n; g_usingPad = false; }
     }
     updateInput(now);
@@ -1809,6 +1810,11 @@ void pauseFrame(double now, float dt) {
     padmute::set(g_open && settings.muteInput);
     animateAndDraw(now, dt);
     toasts::draw();
+    // Diagnostic marker: if this shows on the pause screen, drawing from this thread works.
+    rect(0.01f, 0.01f, 0.17f, 0.035f, 0xC00000E0);
+    text("KEROSENE PAUSE MODE", 0.095f, 0.0275f, th::TextFooter, 0xFFFFFFFF, 1);
+    static double s_nextLog = 0;
+    if (now >= s_nextLog) { s_nextLog = now + 2.0; util::log("pause menu: frame (open %d, fade %.2f, pad %d)", g_open ? 1 : 0, g_fade, g_usingPad ? 1 : 0); }
     g_onPauseThread = false;
 }
 
