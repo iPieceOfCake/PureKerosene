@@ -370,6 +370,7 @@ int buildMenu() {
     // Cash & Bank is a page of its own: ten rows used in bursts, not every minute.
     const int cashM = ui::create("Cash & Bank");
     const int wantedM = ui::create("Wanted Level", "wanted");
+    const int criminalM = criminal::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
@@ -377,7 +378,9 @@ int buildMenu() {
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
         .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, or lock it.")
         .val(wantedText)
-        .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
+        .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.")
+        .link("Criminal Profile", criminalM, "Jason's and Lucia's criminal profile, from Professional to Irredeemable: set it, "
+              "fine-tune its score, or lock it.");
     extras::playerRows(ui::get(id));
     noclip::toggleRow(ui::get(id));
     ui::get(id)

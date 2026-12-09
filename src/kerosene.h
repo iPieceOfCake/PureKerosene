@@ -141,6 +141,14 @@ namespace padmute {
 void set(bool on);   // pad readings the game's import table sees: zero while on
 void restore();      // the game's own functions back
 }  // namespace padmute
+// Criminal Profile (criminal.cpp, 0.10.1, lixiangwuxian #35 and Gamen0ut #55): Jason's and Lucia's profile and score, with
+// a lock. UI fiber (criminal::tick from the main loop).
+namespace criminal {
+bool supported();
+std::string current(int who);   // 0 Jason, 1 Lucia: "Professional (0)", "" when unsupported
+void tick(double now);
+int buildMenu();
+}  // namespace criminal
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

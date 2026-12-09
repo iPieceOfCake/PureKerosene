@@ -16,6 +16,11 @@ Wallet method (MIT) - KillianG/gta6-mod-sdk (src/game/wallet.cpp) and letilav0/V
   inventory item through the game's own functions: the item, the buckets and the function addresses for game build
   1.0.2.1, and KillianG's byte checks before any call. Kerosene's code (src/wallet.cpp) is its own.
   https://github.com/KillianG/gta6-mod-sdk  https://github.com/letilav0/VISE
+
+Criminal Profile research (GPL-3.0-or-later, used as research) - worldsmith by worldsmithh and the worldsmith contributors.
+  worldsmith's core/src/character.rs names the profile condition 3 Irredeemable (found by Gamen0ut, pull request #55).
+  No worldsmith code is included.
+
 Vehicle unlock without the Key Cloner (MIT) - oakboat/gta6master (src/vehicle_spawn.cpp); letilav0/VISE does the same
   (unlock_and_clear_hotwire). No Key Needed and Unlock (No Key) (0.10.1, from Gamen0ut's pull request #54) make the
   calls gta6master's unlocked spawn makes: lock state 1 through 0xF8A2AA2669087595, then 0xE0EF4FFB6A7C23C7 and

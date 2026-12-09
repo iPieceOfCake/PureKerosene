@@ -459,6 +459,8 @@ int buildMenu() {
         .info("Fuel and No Key", "No Key Needed, Unlock (No Key), Refuel and Infinite Fuel: Gamen0ut, pull request #54, after "
               "oakboat/gta6master and VISE (both MIT).")
         .info("Wanted Level", "The Wanted Level page, 6 stars and Lock Wanted Level: Gamen0ut, pull request #58.")
+        .info("Criminal Profile", "The temperament score and its setter: lixiangwuxian (github.com/lixiangwuxian), pull request #35. "
+              "Irredeemable and the lock: Gamen0ut, pull request #55.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.")
         .info("Customization", "Customized by " PUREKEROSENE_AUTHOR ".", [] { return std::string(PUREKEROSENE_AUTHOR); });
