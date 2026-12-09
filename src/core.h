@@ -74,6 +74,7 @@ std::wstring dataDir();                        // <mods>\Kerosene\  (created on 
 std::vector<std::string> readLines(const std::wstring& path);
 bool writeFile(const std::wstring& path, const std::string& text);
 double now();                                  // seconds, high resolution
+const std::string& gameSessionId();            // this run of the game (start time and process id): the same across hot reloads
 // Every pad, merged, in XINPUT_GAMEPAD's layout: buttons (XINPUT_GAMEPAD_* bits), triggers 0..255, sticks with up
 // positive. From ViceHook's getPadState when it has one (XInput pads, and under larp the pads larp reads through
 // SDL, PlayStation pads included), else from XInput. False without a pad.
@@ -171,6 +172,8 @@ struct Item {
     mutable std::string vcache;          // value() as of the last script tick (what the smooth menu draws)
     bool bold = false;                   // label and value drawn bold
     std::string bindId;                  // Action rows: "<page>|<label>", the key a player can bind to it
+    std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
+    std::string rightHint;               // what it does, for the footer ("Save Here")
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -196,6 +199,7 @@ struct Menu {
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
     Menu& bold();                      // the last item's label and value in bold
+    Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
 };
 
 int create(const char* title, const char* image = nullptr);

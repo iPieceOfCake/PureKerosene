@@ -1740,6 +1740,16 @@ void liveRows(ui::Menu& m) {
            g_liveMode == Live::Self ? "The model you control (became in Peds). Jason and Lucia use their own wardrobe here."
                                     : "The ped selected in the NPC Inspector (or the one you spawned last in Peds).",
            [] { return pedLabel(liveTarget()); });
+    if (g_liveMode == Live::Npc)  // from woxa99's pull request #20
+        m.action(i18n::tr("Select Nearest Ped"), i18n::tr("Dress someone else on this page: the person you face within 10 m, else the "
+                 "nearest within 40 m. They become the NPC Inspector's ped too."), [] {
+            const Ped q = peds::clothingCandidate();
+            if (!alive(q)) return util::notify("%s", i18n::tr("Nobody within 40 m").c_str());
+            npc::select(q);
+            pedClothingFor(q, "");
+            util::notify(i18n::tr("Clothing: now %s").c_str(), pedLabel(q).c_str());
+            ui::refresh();
+        });
     if (!can) m.info("Clothing", why, [] { return i18n::tr("unavailable"); }).na();
     m.link("Wearing Now", g_liveWearing, i18n::tr("Every piece on this ped, its own clothes included. Select one to take it off."))
         .val([] {
@@ -1907,12 +1917,19 @@ void buildLiveMenus() {
                 return last < 0 ? util::fmt("%d looks", n) : util::fmt("%d of %d", last, n - 1);
             })
             .exp();
+        const uint64_t modelKey = game::modelOf(p);
         for (int i = 0; i < n; ++i) {
             m.action(util::fmt("Look %d", i),
-                     util::fmt("Puts look %d of %s on (outfit:%s#look=%d, id 0x%08X): the whole look, in place of what it wears.", i, pedLabel(p).c_str(),
+                     util::fmt("Puts look %d of %s on (outfit:%s#look=%d, id 0x%08X): the whole look, in place of what it wears. Right: "
+                               "star it in Peds > Saved Character Looks (or take the star off).", i, pedLabel(p).c_str(),
                                model.c_str(), i, ids[size_t(i)]),
                      [i] { liveLook(i); })
-                .val([i] { return liveLastLook() == i ? i18n::tr("Put On") : std::string(); })
+                .right([modelKey, i] { peds::toggleSavedLook(modelKey, i); }, "Star")  // woxa99, pull request #20
+                .val([modelKey, i] {
+                    const bool starred = peds::isLookSaved(modelKey, i);
+                    if (liveLastLook() == i) return i18n::tr(starred ? "Starred, Put On" : "Put On");
+                    return starred ? i18n::tr("Starred") : std::string();
+                })
                 .exp();
         }
         m.info("Note", i18n::tr("The game's own dressing puts the whole look on, where the ped stands. When the game dresses the ped again itself "
@@ -2286,6 +2303,18 @@ void pedClothingFor(const Ped& p, const std::string&) {
     g_npc = p;
     if (g_liveCat >= 0) ui::get(g_liveCat).filter.clear();
 }
+// Saved Character Looks (Peds, 0.10.1): a starred look on a ped you spawned, or on you as that model.
+void wearCharacterLook(const Ped& p, int index) { lookOnPed(p, pedLabel(p), index); }
+void becomeInLook(uint64_t model, int index) {
+    const std::string label = models::prettyName(peds::nameOf(model));
+    if (!game::modelIsPed(model)) return util::notify("%s is not a ped model in this game build", label.c_str());
+    keepOff("you became a saved look");
+    if (!game::setPlayerModel(model)) return util::notify("The game didn't switch to %s (ViceHook.log)", label.c_str());
+    for (int i = 0; i < 20 && !alive(game::me()); ++i) WAIT(100);
+    const Ped me = game::me();
+    if (animals::controlling()) animals::becameAnimal(me);
+    lookOnPed(me, pedLabel(me), index);
+}
 // Simulator and lab: the pages' jobs, on the ped given (the NPC side).
 void testPedWear(const Ped& p, uint32_t id) {
     pedClothingFor(p, "");
@@ -2340,6 +2369,254 @@ int testPedState(const Ped& p, int what) {  // 0 saved pieces, 1 added pieces, 2
     auto it = g_peds.find(p.a);
     if (it == g_peds.end()) return -1;
     return what == 0 ? (it->second.snapped ? int(it->second.original.size()) : -1) : int(it->second.added.size());
+}
+
+// ---- Saved NPCs (Peds > Saved NPCs, 0.10.1) ----------------------------------------------------------------------
+// woxa99's idea (pull request #20: twenty slots that save a nearby NPC and spawn it again in the same outfit), built on
+// the outfit code above instead of the pull request's own: it kept one outfit hash per NPC (read through an unnamed
+// native) and asked the game's outfit task for it again, so an NPC wearing a mix of pieces, which has no such hash,
+// came back in its model's default clothes. Here the outfit is every piece by its key, as Wardrobe > Outfits saves it.
+// Kerosene\saved_npcs.ini: "npc.N = <model name>|<outfit>" (encode()); nothing after the bar when the ped's clothes
+// couldn't be saved piece by piece: it comes back in its model's own look.
+namespace {
+std::wstring savedNpcsPath() { return util::dataDir() + L"saved_npcs.ini"; }
+struct SavedNpc {
+    uint64_t model = 0;
+    Outfit o;
+};
+// ---- which look a ped wears (models with looks: the prison's m_int_prolo_f_00 has 72) --------------------------------
+// The game doesn't say which look a ped wears, and its clothes have no keys of their own, so a look can only be told by
+// its pieces. Each look's pieces are learned once per model, on a hidden ped (learnLooks), and kept in
+// Kerosene\look_items.ini ("<model key>.<look> = item,item,..."), so only the first save of a model waits; then the look
+// holding all of a ped's pieces is chosen, or the closest one (bestLook). Looks are only ever tried on that hidden ped,
+// never on a ped you see or on you. In game, 2026-12-09: trying looks on the spawned ped (and on you, for Become Them)
+// one by one at a second each, 17 at a time, was slow and visible, and found nothing.
+std::set<uint64_t> g_looksLearned;  // models whose loaded looks were learned this session (look_items.ini holds the rest)
+bool g_lookFileRead = false;
+std::wstring lookItemsPath() { return util::dataDir() + L"look_items.ini"; }
+std::vector<uint32_t> itemsOn(const Ped& p) {
+    std::vector<uint32_t> v;
+    for (const Piece& q : piecesOn(p)) v.push_back(q.item);
+    return itemSet(v);
+}
+void readLookFile() {
+    if (g_lookFileRead) return;
+    g_lookFileRead = true;
+    util::Ini ini;
+    ini.load(lookItemsPath());
+    for (const auto& [k, v] : ini.kv) {
+        const size_t dot = k.find('.');
+        if (dot == std::string::npos) continue;
+        const uint64_t model = strtoull(k.substr(0, dot).c_str(), nullptr, 16);
+        const int look = atoi(k.c_str() + dot + 1);
+        std::vector<uint32_t> items;
+        for (const std::string& h : util::split(v, ','))
+            if (const uint32_t it = uint32_t(strtoul(util::trim(h).c_str(), nullptr, 16))) items.push_back(it);
+        if (model && look >= 0 && !items.empty()) g_lookItems[model][look] = itemSet(items);
+    }
+}
+void writeLookFile(uint64_t model) {
+    util::Ini ini;
+    ini.load(lookItemsPath());
+    for (const auto& [look, items] : g_lookItems[model]) {
+        std::string v;
+        for (uint32_t it : items) v += (v.empty() ? "" : ",") + util::fmt("%08X", it);
+        ini.set(util::fmt("%016llX.%d", (unsigned long long)model, look), v);
+    }
+    ini.save(lookItemsPath(), "# Kerosene: the pieces of each look of a model (Peds > Saved NPCs learns them once): <model key>.<look> = items\n");
+}
+// The look of `model` whose pieces hold all of `loose`; else the one sharing the most of them (*exact false), at least
+// half. -1: none.
+int bestLook(uint64_t model, const std::vector<uint32_t>& loose, bool* exact, int* shared) {
+    *exact = false;
+    *shared = 0;
+    const auto m = g_lookItems.find(model);
+    if (m == g_lookItems.end() || loose.empty()) return -1;
+    const std::vector<uint32_t> want = itemSet(loose);
+    int best = -1;
+    size_t bestCommon = 0, bestExtra = SIZE_MAX;
+    for (const auto& [look, have] : m->second) {
+        size_t common = 0;
+        for (uint32_t x : want) common += std::binary_search(have.begin(), have.end(), x) ? 1 : 0;
+        const size_t extra = have.size() - common;
+        if (common > bestCommon || (common == bestCommon && common && extra < bestExtra)) best = look, bestCommon = common, bestExtra = extra;
+    }
+    if (best < 0 || bestCommon * 2 < want.size()) return -1;
+    *exact = bestCommon == want.size();
+    *shared = int(bestCommon);
+    return best;
+}
+// Worker fiber: the pieces of each look of the model whose files are in (a ped near you wears one of them), learned on
+// a hidden ped of the model: invisible (the game's async create makes it so), without collision, frozen, 25 m under
+// you, deleted again. Each look takes a few frames: it goes on at once when its files are in.
+void learnLooks(const Ped& like) {
+    const uint64_t model = game::modelOf(like);
+    if (g_looksLearned.count(model)) return;
+    std::vector<int> todo;
+    std::string why;
+    if (!looks::loaded(like, &todo, &why)) { util::log("saved npc: the looks of %s can't be read: %s", pedLabel(like).c_str(), why.c_str()); return; }
+    auto& known = g_lookItems[model];
+    todo.erase(std::remove_if(todo.begin(), todo.end(), [&](int i) { return known.count(i) > 0; }), todo.end());
+    g_looksLearned.insert(model);
+    if (todo.empty()) return;
+    const Ped me = game::me();
+    Vector3 pos = game::coords(me);
+    game::loadModel(model, 6000);
+    Ped h;
+    const bool ok = game::createHelperPed(model, pos, game::heading(me), &h);
+    game::releaseModel(model);
+    if (!ok || !game::exists(h)) { util::log("saved npc: no ped of %s could be made to learn its looks", pedLabel(like).c_str()); return; }
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(h, TRUE, TRUE);
+    ENTITY::SET_ENTITY_VISIBLE(h, FALSE);
+    ENTITY::SET_ENTITY_COLLISION(h, FALSE, FALSE, FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(h, TRUE);
+    pos.z -= 25.f;
+    game::teleport(h, pos);
+    ENTITY::FREEZE_ENTITY_POSITION(h, TRUE);
+    const double t0 = util::now();
+    std::vector<uint32_t> prev = itemsOn(h);
+    int learned = 0;
+    for (int i : todo) {
+        if (!game::exists(h) || util::now() - t0 > 30.0) break;
+        std::string w;
+        if (looks::wear(h, i, &w) != looks::Result::Done) continue;
+        ENTITY::SET_ENTITY_VISIBLE(h, FALSE);
+        // the look lands a frame or two later: wait for the pieces to change (at most 0.5 s: two looks can be alike)
+        std::vector<uint32_t> now = prev;
+        for (const double until = util::now() + 0.5; now == prev && util::now() < until;) { WAIT(0); now = itemsOn(h); }
+        if (now == prev) continue;  // nothing changed in time: not recorded, rather than filed with the last look's pieces
+        WAIT(50);
+        now = itemsOn(h);
+        if (!now.empty()) known[i] = now, ++learned;
+        prev = now;
+    }
+    Ped gone = h;
+    game::deleteEntity(gone);
+    writeLookFile(model);
+    util::log("saved npc: learned %d of %zu loaded looks of %s in %.1f s", learned, todo.size(), pedLabel(like).c_str(), util::now() - t0);
+}
+
+SavedNpc readSavedNpc(int slot) {
+    SavedNpc s;
+    util::Ini ini;
+    ini.load(savedNpcsPath());
+    const std::string v = ini.get(util::fmt("npc.%d", slot));
+    const size_t bar = v.find('|');
+    const std::string id = util::trim(bar == std::string::npos ? v : v.substr(0, bar));
+    s.model = id.empty() ? 0 : modelOfId(id);
+    if (s.model && bar != std::string::npos) s.o = decode(v.substr(bar + 1));
+    return s;
+}
+}  // namespace
+
+// What p wears, as an outfit that can be put on another ped of its model (Saved NPCs, Copy Nearest NPC). Clothes with no
+// key of their own (a model with looks) only come back as the look they belong to: which one, from the pieces
+// (learnLooks, bestLook). The first time for a model its looks are learned, once. exact/shared: how well the look fits.
+static Outfit npcOutfit(const Ped& p, const char* tag, bool* exactOut, int* sharedOut) {
+    Outfit o = capture(p);
+    bool exact = false;
+    int shared = 0;
+    if (o.look < 0 && !o.kept.empty() && looks::count(p) > 0) {
+        const size_t pieces = itemSet(o.kept).size();
+        readLookFile();
+        const uint64_t model = game::modelOf(p);
+        int look = bestLook(model, o.kept, &exact, &shared);
+        if (!exact && !g_looksLearned.count(model)) {
+            util::notify(i18n::tr("%s: learning its model's looks (once, a few seconds)...").c_str(), pedLabel(p).c_str());
+            learnLooks(p);
+            look = bestLook(model, o.kept, &exact, &shared);
+        }
+        if (look >= 0 && alive(p)) {
+            if (exact) {
+                o = capture(p);  // knows the look now: what of it was taken off, and the keyed pieces on top
+                if (o.look < 0) o.look = look;
+            } else {
+                o.look = look;   // the closest look: the pieces it doesn't have can't be put back
+                o.kept.clear();
+            }
+            util::log("%s: %s wears %s look %d (%d of %zu pieces)", tag, pedLabel(p).c_str(), exact ? "" : "about", look, shared, pieces);
+        }
+    }
+    if (exactOut) *exactOut = exact;
+    if (sharedOut) *sharedOut = shared;
+    return o;
+}
+
+bool saveNpc(const Ped& p, int slot, std::string* what) {
+    std::string w;
+    if (!what) what = &w;
+    if (slot < 1 || slot > kSavedNpcs) { *what = "No such slot"; return false; }
+    if (!alive(p)) { *what = i18n::tr("That ped is gone"); return false; }
+    bool exact = false;
+    int shared = 0;
+    const std::string tag = util::fmt("saved npc %d", slot);
+    {
+        std::string items;
+        for (const Piece& q : piecesOn(p)) items += util::fmt(" %08X", q.item);
+        util::log("%s: ped %llX:%llX wears%s", tag.c_str(), (unsigned long long)p.a, (unsigned long long)p.b, items.c_str());
+    }
+    Outfit o = npcOutfit(p, tag.c_str(), &exact, &shared);
+    util::Ini ini;
+    ini.load(savedNpcsPath());
+    ini.set(util::fmt("npc.%d", slot), modelId(p) + "|" + encode(o));
+    if (!ini.save(savedNpcsPath(), "# Kerosene saved NPCs (Peds > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n")) {
+        *what = i18n::tr("Couldn't write saved_npcs.ini");
+        return false;
+    }
+    util::log("saved npc %d: %s (%s): look %d, %zu pieces, %zu look pieces off, %zu that can't be saved", slot, pedLabel(p).c_str(),
+              modelId(p).c_str(), o.look, o.keys.size(), o.minus.size(), o.kept.size());
+    if (o.empty()) *what = util::fmt(i18n::tr("%s, in its own look (its clothes can't be saved piece by piece)").c_str(), pedLabel(p).c_str());
+    else if (o.look >= 0 && !exact && shared) *what = util::fmt(i18n::tr("%s in look %d, the closest of its looks").c_str(), pedLabel(p).c_str(), o.look);
+    else if (o.look >= 0) *what = util::fmt(i18n::tr("%s in look %d").c_str(), pedLabel(p).c_str(), o.look);
+    else *what = util::fmt(i18n::tr("%s with %d pieces").c_str(), pedLabel(p).c_str(), o.pieces());
+    return true;
+}
+uint64_t savedNpcModel(int slot) { return readSavedNpc(slot).model; }
+bool clearSavedNpc(int slot) {
+    if (slot < 1 || slot > kSavedNpcs) return false;
+    util::Ini ini;
+    ini.load(savedNpcsPath());
+    ini.set(util::fmt("npc.%d", slot), "");
+    return ini.save(savedNpcsPath(), "# Kerosene saved NPCs (Peds > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n");
+}
+std::string savedNpcLabel(int slot) {
+    const SavedNpc s = readSavedNpc(slot);
+    if (!s.model) return "";
+    const std::string who = models::prettyName(peds::nameOf(s.model));
+    return s.o.look >= 0 ? util::fmt(i18n::tr("%s, look %d").c_str(), who.c_str(), s.o.look) : who;
+}
+std::string savedNpcSummary(int slot) {
+    const SavedNpc s = readSavedNpc(slot);
+    if (!s.model) return "";
+    const std::string who = models::prettyName(peds::nameOf(s.model));
+    if (s.o.empty()) return util::fmt(i18n::tr("%s, in its own look").c_str(), who.c_str());
+    return s.o.look >= 0 ? util::fmt(i18n::tr("%s: look %d and %d more").c_str(), who.c_str(), s.o.look, int(s.o.keys.size()))
+                         : util::fmt(i18n::tr("%s: %d pieces").c_str(), who.c_str(), int(s.o.keys.size()));
+}
+// You become the saved person: their model (the Model Changer's way, so Restore Original Character brings you back),
+// then their outfit, as wearing an Outfits slot of another model does (becomeIn).
+void becomeSavedNpc(int slot) {
+    const SavedNpc s = readSavedNpc(slot);
+    if (!s.model) return util::notify(i18n::tr("Saved NPC %d is empty").c_str(), slot);
+    keepOff("you became a saved NPC");
+    if (!s.o.empty()) return becomeIn(s.model, s.o, util::fmt(i18n::tr("saved NPC %d").c_str(), slot));
+    const std::string label = models::prettyName(peds::nameOf(s.model));  // saved in its model's own look
+    if (!game::modelIsPed(s.model)) return util::notify("%s is not a ped model in this game build", label.c_str());
+    if (game::modelOf(game::me()) == s.model)
+        return util::notify(i18n::tr("You're already %s, and this slot has no look of its own: save it again (Right) to keep its look").c_str(), label.c_str());
+    if (!game::setPlayerModel(s.model)) return util::notify("The game didn't switch to %s (ViceHook.log)", label.c_str());
+    if (animals::controlling()) animals::becameAnimal(game::me());
+    util::notify("You are now %s", label.c_str());
+}
+void dressSavedNpc(const Ped& p, int slot) {
+    const SavedNpc s = readSavedNpc(slot);
+    if (!alive(p) || game::modelOf(p) != s.model) return;
+    if (s.o.empty()) {  // only its model was saved (before 0.10.1's looks, or clothes no look holds): its own look
+        if (!s.o.kept.empty()) util::notify(i18n::tr("%s: this slot has no look of its own: save it again (Right) to keep its look").c_str(), pedLabel(p).c_str());
+        return;
+    }
+    pedClothingFor(p, "");  // NPC Inspector > Clothing shows this ped, as after any spawn
+    dressPedIn(p, pedLabel(p), s.o, util::fmt(i18n::tr("saved NPC %d").c_str(), slot));
 }
 
 void testWear(uint32_t id) {

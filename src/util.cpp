@@ -277,6 +277,18 @@ double now() {
     return double(c.QuadPart) * inv;
 }
 
+// The game process's start time and id (woxa99, pull request #20): a hot reload of Kerosene keeps it, a new run of
+// the game changes it, so state.ini can tell its own references from an earlier run's.
+const std::string& gameSessionId() {
+    static const std::string id = [] {
+        FILETIME start{}, exit{}, kernel{}, user{};
+        if (GetProcessTimes(GetCurrentProcess(), &start, &exit, &kernel, &user))
+            return fmt("%08lX%08lX-%lu", start.dwHighDateTime, start.dwLowDateTime, GetCurrentProcessId());
+        return std::string();
+    }();
+    return id;
+}
+
 // ---- Ini --------------------------------------------------------------------------------------
 bool Ini::load(const std::wstring& path) {
     kv.clear();

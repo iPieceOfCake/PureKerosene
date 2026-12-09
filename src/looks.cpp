@@ -363,6 +363,31 @@ bool list(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     return ids(t, out, why);
 }
 
+// The looks whose files are in now. A ped of this model near you wears one of them, so the look an NPC wears is among
+// them (Saved NPCs, 0.10.1): checking is a key build and the game's resident flag per look, nothing is loaded.
+bool loaded(const Ped& p, std::vector<int>* out, std::string* why) {
+    out->clear();
+    Target t;
+    const Result r = target(p, &t, why);
+    if (r == Result::NoLooks) return true;
+    if (r != Result::Done) return false;
+    std::vector<uint32_t> known;
+    if (!ids(t, &known, why)) return false;
+    for (int i = 0; i < int(known.size()); ++i) {
+        Held h{};
+        h.ped = p;
+        h.index = i;
+        if (gameKey(t, i, h.key) <= 0) continue;
+        uint32_t got = 0;
+        memcpy(&got, h.key, 4);
+        if (got != known[size_t(i)]) continue;
+        const int in = gameResident(h);
+        if (in < 0) { if (why) *why = "the game's loader faulted (switched off for this session)"; return false; }
+        if (in == 1) out->push_back(i);
+    }
+    return true;
+}
+
 int count(const Ped& p, std::string* why) {
     std::vector<uint32_t> v;
     return list(p, &v, why) ? int(v.size()) : -1;

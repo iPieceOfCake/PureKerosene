@@ -77,11 +77,16 @@ bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
 bool setPlayerModel(uint64_t key);            // waits: worker fiber only (creates the ped, takes control)
 bool restoreOriginal();                       // waits: back to your story character
+bool playAsNpc(const Ped& ped);               // waits: worker fiber only (control into an NPC already in the world)
+bool playingAsNpc();                          // you're playing as such an NPC (it's left in the world afterwards)
+const char* npcSwitchBlocked();               // why you can't switch into an NPC now; nullptr when you can
+const char* npcRefused(const Ped& ped);       // why this ped can't be played as; nullptr when it can
+inline constexpr const char* kNpcInScene = "That ped is part of a story scene: Peds > Copy Nearest NPC copies them";  // npcRefused's answer for them
 // Despawn and spawn a story character again so the ped is built from the wardrobe.
 // If you are that character, control, position and seat come back to the new ped.
 // Waits: worker fiber only.
 bool rebuildStoryCharacter(uint32_t charHash);
-bool transformed();                           // you're controlling a ped Kerosene made
+bool transformed();                           // you're controlling another ped (a model change, or an NPC you took over)
 Ped basePed();                                // your story character, even while you're another ped
 uint32_t originalCharacter();                 // its persistent-character hash when known (0 if not)
 void transformTick(double now);               // UI fiber, every frame: visibility, hidden original, death
@@ -90,6 +95,7 @@ bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
+bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool groundZ(Vector3 at, float* z);
 Entity aimedEntity();                          // what the player is free-aiming at
 void trackAim(double now);                     // every frame: remembers the last live ped you aimed at
@@ -243,6 +249,10 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 // (a_m_m_beach_00 -> a_m_m_beach_01). dir +1 / -1. Only models the game accepts are returned.
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
+void playAs(const Ped& ped);       // Play as this NPC (a job): says why not, or who you are now
+bool isLookSaved(uint64_t model, int index);     // Saved Character Looks (0.10.1, woxa99's pull request #20)
+void toggleSavedLook(uint64_t model, int index); // star or unstar look `index` of a model (saved_character_looks.ini)
+Ped clothingCandidate();                         // Select Nearest Ped: the person you face within 10 m, else the nearest within 40 m
 }  // namespace peds
 // Playing as an animal (animals.cpp, 0.10.0): attack, jump, call and bird flight for an animal you became in Peds.
 namespace animals {
@@ -256,7 +266,7 @@ void takeOff();                   // birds: take off, or land when in the air
 void becameAnimal(const Ped& me); // worker fiber, after a model change: its animal weapon, a word about water
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
-namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); void reloadScenarios(); }  // select: the inspector's ped; reloadScenarios: addons came or went
+namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
@@ -396,6 +406,17 @@ void testPedWearOutfit(const Ped& p, int slot);
 void testDressLikeMe(const Ped& p);
 int testPedState(const Ped& p, int what);  // 0 saved pieces (-1 none), 1 pieces Kerosene put on, 2 peds with state
 void testPedLook(const Ped& p, int index);  // Character Looks: look `index` of its model on the ped (posts the job)
+// Saved NPCs (Peds, 0.10.1): people saved with their model and exact outfit, the Outfits way, in Kerosene\saved_npcs.ini.
+constexpr int kSavedNpcs = 20;
+bool saveNpc(const Ped& p, int slot, std::string* what);  // worker fiber (waits); slot 1..20; what: who and what was saved, or why not
+uint64_t savedNpcModel(int slot);                          // 0: the slot is empty
+std::string savedNpcSummary(int slot);                     // "Name: 12 pieces", "" when empty
+std::string savedNpcLabel(int slot);                       // "Name, look 12" for the row's value, "" when empty
+void dressSavedNpc(const Ped& p, int slot);                // worker fiber: p (of the slot's model) in the saved outfit
+void becomeSavedNpc(int slot);                             // worker fiber: you become the slot's model, in its outfit
+bool clearSavedNpc(int slot);                              // empties the slot (false: saved_npcs.ini couldn't be written)
+void wearCharacterLook(const Ped& p, int index);  // worker fiber: look `index` of p's model on p (Character Looks)
+void becomeInLook(uint64_t model, int index);     // worker fiber: you become `model`, in its look `index`
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
 std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
 void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)
@@ -474,6 +495,8 @@ bool supported(std::string* why = nullptr);
 bool list(const Ped& p, std::vector<uint32_t>* ids, std::string* why = nullptr);
 int count(const Ped& p, std::string* why = nullptr);                // how many; -1 when they can't be read
 Result wear(const Ped& p, int index, std::string* why = nullptr);  // worker fiber: waits (up to ~8 s) until it's on
+// The looks of p's model whose files are in now (worn by a ped near you, or put on lately): the ones worth trying first.
+bool loaded(const Ped& p, std::vector<int>* indices, std::string* why = nullptr);
 }  // namespace looks
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
 // Addons (addons.cpp, 0.10.0, pull request #30 by NaVAWU): other plugins that add pages to the menu through

@@ -43,6 +43,7 @@ void select(int dir) {
 
 }  // namespace
 void select(const Ped& p) { g_sel = p; }
+Ped selected() { return game::exists(g_sel) ? g_sel : Ped{}; }
 namespace {
 bool needSel() {
     if (game::exists(g_sel)) return true;
@@ -170,6 +171,10 @@ int buildMenu() {
         })
         .action("Bring to Me", "Move the selected ped in front of you.", [] {
             if (needSel()) game::teleport(g_sel, game::offset(game::me(), 0.f, 2.0f, 0.f));
+        })
+        .action("Play As Selected Ped", "Take over the selected ped and play as them (not story characters, a story scene's "
+                "cast, your bodyguards, animals or anyone in a vehicle: Peds > Copy Nearest NPC copies them). Peds > Restore Original Character brings you back; they stay in the world.", [] {
+            if (needSel()) peds::playAs(g_sel);
         })
         .action("Go to Ped", "Move yourself next to the selected ped.", [] {
             if (!needSel()) return;

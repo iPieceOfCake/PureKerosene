@@ -104,31 +104,72 @@ void releaseModel(uint64_t k) {
 // (and back in your seat), and hide your story character. Your story character is never deleted: it's kept
 // invisible, frozen and without collision, and follows you around so the story system never parks it away
 // and "Restore" is instant. Its reference is saved in state.ini so a hot reload doesn't lose it.
+// Play as an NPC (0.10.1, from woxa99's pull request #20) moves control into a ped that is already in the world
+// instead of a new one: that ped is borrowed, so it's never deleted, and goes back to the world as it was when control
+// moves on (releaseBorrowed). state.ini also names the game process it was written in (util::gameSessionId), so a
+// reference from an earlier run of the game, which could name a different ped now, is never taken for yours.
 constexpr uint64_t kChangePlayerPed = 0x0AB768C90340657Cull;
 static Ped g_original;
 static uint32_t g_originalChar = 0;  // its persistent-character hash, to get it back if the game drops it
+static bool g_borrowedNpc = false;   // you control an NPC that was already in the world (Play as Nearest NPC)
 
 static void saveOriginal() {
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
     ini.set("original_ped", g_original.valid() ? util::fmt("%016llX:%016llX", (unsigned long long)g_original.a, (unsigned long long)g_original.b) : "");
     ini.set("original_char", g_original.valid() ? util::fmt("%08X", g_originalChar) : "");
+    ini.seti("original_borrowed", g_original.valid() && g_borrowedNpc ? 1 : 0);
+    ini.set("original_session", g_original.valid() ? util::gameSessionId() : "");
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 static void loadOriginal() {
     static bool done = false;
     if (done) return;
+    const Ped current = me();
+    if (!current.valid()) return;  // the world isn't up yet: try again next time
     done = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
+    const std::string session = ini.get("original_session");
+    if (!session.empty() && session != util::gameSessionId()) return;  // written by an earlier run of the game
     std::string v = ini.get("original_ped");
     if (v.size() == 33 && v[16] == ':') {
         Ped p;
         p.a = strtoull(v.substr(0, 16).c_str(), nullptr, 16);
         p.b = strtoull(v.substr(17).c_str(), nullptr, 16);
-        if (exists(p) && p != me()) g_original = p;
-        g_originalChar = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
+        const uint32_t character = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
+        const bool borrowed = ini.geti("original_borrowed", 0) != 0;
+        // A file from before 0.10.1 has no session: take it only while its ped still exists (as before). With one,
+        // a story character the game has dropped since can still come back from its persistent record.
+        if (p.valid() && p != current && (exists(p) || (!session.empty() && character))) {
+            g_original = p;
+            g_originalChar = character;
+            g_borrowedNpc = borrowed;
+        }
     }
+}
+static void clearOriginal() {
+    g_original = Ped{};
+    g_originalChar = 0;
+    g_borrowedNpc = false;
+    saveOriginal();
+}
+// Remember `p` (the ped you control now, your story character) as the one to come back to, unless one is remembered
+// already. True when it was remembered now, so a failed change can forget it again.
+static bool rememberOriginal(const Ped& p) {
+    if (g_original.valid() && (exists(g_original) || g_originalChar)) return false;
+    g_original = p;
+    g_borrowedNpc = false;
+    Entity pc = PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(p);
+    g_originalChar = pc.valid() ? uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(pc)) : 0;
+    if (!g_originalChar) {  // no persistent record from the ped: ask Jason's and Lucia's records instead
+        for (uint32_t hash : {0x072B3FF4u, 0xD058819Fu}) {
+            pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hash);
+            if (pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc) == p) { g_originalChar = hash; break; }
+        }
+    }
+    saveOriginal();
+    return true;
 }
 static void hide(const Ped& p, bool h) {
     ENTITY::SET_ENTITY_VISIBLE(p, h ? FALSE : TRUE);
@@ -139,8 +180,10 @@ static void hide(const Ped& p, bool h) {
 static void show(const Entity& e) {
     if (e.valid()) ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
 }
-static bool takeControl(const Ped& p) {
-    vh::invoke<uint64_t>(kChangePlayerPed, player(), p, TRUE, FALSE, FALSE);
+// `fresh`: the first flag of CHANGE_PLAYER_PED. TRUE for a ped Kerosene made (or your story character after one); FALSE
+// moving into or out of an NPC that was already in the world, so it keeps its own outfit and equipment (woxa99, #20).
+static bool takeControl(const Ped& p, BOOL fresh = TRUE) {
+    vh::invoke<uint64_t>(kChangePlayerPed, player(), p, fresh, FALSE, FALSE);
     for (int i = 0; i < 30; ++i) {
         if (me() == p) return true;
         WAIT(50);
@@ -161,6 +204,20 @@ static void placeLike(const Ped& np, Vector3 pos, float h, const Vehicle& veh, i
     } else {
         teleport(np, pos);
         ENTITY::SET_ENTITY_HEADING(np, h);
+    }
+}
+// Control has moved off a borrowed NPC: it goes back to the world as it was. What the Player page keeps applying to the
+// ped you control (God Mode, Invisible, Freeze) is taken off it again (No Ragdoll lets go by itself on a switch), and
+// an NPC of the world's may stream out again. Without this, a ped you played as with God Mode on stayed invincible.
+static void releaseBorrowed(const Ped& p) {
+    if (!exists(p) || p == me()) return;
+    const player::State& st = player::state();
+    if (st.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
+    if (st.invisible) ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
+    if (st.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
+    if (!spawnedByKerosene(p)) {  // a ped you spawned stays a mission entity, so it doesn't vanish
+        Entity ref = p;
+        ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&ref));
     }
 }
 static double g_showUntil = 0;
@@ -302,6 +359,94 @@ Ped basePed() {
     return me();
 }
 
+bool playingAsNpc() {
+    return transformed() && g_borrowedNpc;
+}
+
+// Why control can't move between your character and an NPC now (nullptr: it can). Only natives whose meaning is known
+// for this build: woxa99's version also asked three unnamed ones (a mission and a cutscene check, by guess); a wrong
+// guess would refuse the switch in free roam, so they're left out, as for the Model Changer, which has no such check.
+const char* npcSwitchBlocked() {
+    if (!exists(me()) || ENTITY::IS_ENTITY_DEAD(me())) return "No player character to switch from";
+    if (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return "Wait for the character switch to finish";
+    if (CAM::IS_SCREEN_FADED_OUT()) return "Wait for the loading screen to finish";
+    if (PED::IS_PED_IN_ANY_VEHICLE(me(), FALSE, FALSE, FALSE)) return "Get out of the vehicle first";
+    return nullptr;
+}
+
+// Why `p` can't be played as (nullptr: it can). Your own character, the game's persistent story characters (taking
+// Lucia while you're Jason would hand the story a ped it doesn't expect), your bodyguards, the dead, animals (Peds >
+// Animals has their controls) and anyone in a vehicle (moving them out would leave it driving on).
+const char* npcRefused(const Ped& p) {
+    if (!isPed(p) || !exists(p)) return "That ped is gone";
+    if (p == me() || PED::IS_PED_A_PLAYER(p)) return "That's you";
+    loadOriginal();
+    if (p == g_original) return "That's your own character: use Restore Original Character";
+    if (PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return "That ped is dead";
+    if (!PED::IS_PED_HUMAN(p)) return "Animals can't be taken over: become one in Peds > Animals";
+    if (bodyguards::isBodyguard(p)) return "That's one of your bodyguards";
+    const Entity pc = PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(p);
+    if (pc.valid() && PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(pc)) return "Story characters can't be taken over";
+    if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return "That ped is in a vehicle";
+    // Only the street's own population (types 1-5, GTA V's random kinds: permanent, parked, patrol, scenario, ambient) or
+    // what Kerosene spawned. The rest belongs to a scene the game runs: taking the prison prologue's inmates (type 8) crashed
+    // the game seconds later, twice (2026-12-09); 7 is GTA V's mission cast. Copy Nearest NPC becomes a copy of them instead.
+    if (!spawnedByKerosene(p)) {
+        const uint32_t pop = ENTITY::GET_ENTITY_POPULATION_TYPE(p);
+        if (pop < 1 || pop > 5) {
+            util::log("play as npc: %llX:%llX refused, population type %u", (unsigned long long)p.a, (unsigned long long)p.b, pop);
+            return kNpcInScene;
+        }
+    }
+    return nullptr;
+}
+
+static bool playAsNpcImpl(const Ped& p);
+bool playAsNpc(const Ped& p) {
+    const uint64_t before = modelOf(me());
+    const bool ok = playAsNpcImpl(p);
+    const uint64_t after = modelOf(me());
+    if (ok && after != before) addons::playerModelChanged(before, after);
+    return ok;
+}
+// Worker fiber (waits). Control moves into `p`, then `p` is moved to where you stood, so the camera stays put (woxa99's
+// way): onto your spot, which is free (your story character is hidden without collision, as for a model change, and a
+// model copy you were is deleted), or 1.5 m beside it when you were an NPC, which stays in the world (releaseBorrowed).
+static bool playAsNpcImpl(const Ped& p) {
+    Changing busy;
+    loadOriginal();
+    const Ped cur = me();
+    if (!exists(cur) || npcRefused(p)) return false;
+    const bool wasBorrowed = g_borrowedNpc;
+    const Vector3 pos = wasBorrowed ? offset(cur, 1.5f, 0.f, 0.f) : coords(cur);
+    const float h = heading(cur);
+    util::log("play as npc: taking %llX:%llX (model 0x%016llX, population type %u)", (unsigned long long)p.a,
+              (unsigned long long)p.b, (unsigned long long)modelOf(p), unsigned(ENTITY::GET_ENTITY_POPULATION_TYPE(p)));
+    const bool first = rememberOriginal(cur);
+    if (!takeControl(p, FALSE)) {
+        util::log("play as npc: control didn't move to %llX:%llX", (unsigned long long)p.a, (unsigned long long)p.b);
+        if (first) clearOriginal();
+        return false;
+    }
+    if (cur == g_original) {
+        hide(cur, true);
+    } else if (wasBorrowed) {
+        releaseBorrowed(cur);
+    } else {
+        Ped copy = cur;
+        deleteEntity(copy);
+    }
+    g_borrowedNpc = true;
+    saveOriginal();
+    teleport(p, pos);
+    ENTITY::SET_ENTITY_HEADING(p, h);
+    show(p);
+    g_showUntil = util::now() + 2.0;
+    util::log("play as npc: now %llX:%llX (model 0x%016llX), story character 0x%08X kept hidden", (unsigned long long)p.a,
+              (unsigned long long)p.b, (unsigned long long)modelOf(p), g_originalChar);
+    return true;
+}
+
 static bool restoreOriginalImpl();
 static bool setPlayerModelImpl(uint64_t k);
 bool setPlayerModel(uint64_t k) {
@@ -321,7 +466,9 @@ static bool setPlayerModelImpl(uint64_t k) {
     if (modelOf(cur) == k) return true;
     if (!loadModel(k, 8000)) util::log("model 0x%016llX didn't report loaded; creating anyway", (unsigned long long)k);
 
-    const Vector3 pos = coords(cur);
+    // From a borrowed NPC the new ped goes beside it: the NPC stays where it is, in its seat too.
+    const bool wasBorrowed = g_borrowedNpc;
+    const Vector3 pos = wasBorrowed ? offset(cur, 1.5f, 0.f, 0.f) : coords(cur);
     const float h = heading(cur);
     const Vehicle veh = PED::GET_VEHICLE_PED_IS_USING(cur, FALSE);
     const int seat = seatOf(cur, veh);
@@ -342,28 +489,24 @@ static bool setPlayerModelImpl(uint64_t k) {
     show(np);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(np, TRUE, TRUE);
 
-    const bool first = !g_original.valid() || !exists(g_original);
-    if (first) {
-        g_original = cur;
-        g_originalChar = uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(cur));
-        if (!g_originalChar) {  // that native wants the persistent record; ask Jason's and Lucia's records instead
-            for (uint32_t hsh : {0x072B3FF4u, 0xD058819Fu}) {
-                Entity pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hsh);
-                if (pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc) == cur) { g_originalChar = hsh; break; }
-            }
-        }
-        saveOriginal();
-    }
+    const bool first = rememberOriginal(cur);
     if (!takeControl(np)) {
         util::log("model change: control didn't move to the new ped");
         deleteEntity(np);
-        if (first) { g_original = Ped{}; saveOriginal(); }
+        if (first) clearOriginal();
         return false;
     }
-    // Free the spot first: your story character is hidden (collision off), a previous copy is deleted.
+    // Free the spot first: your story character is hidden (collision off), a previous copy is deleted, an NPC you
+    // played as stays in the world (in its seat).
     if (cur == g_original) hide(cur, true);
+    else if (wasBorrowed) releaseBorrowed(cur);
     else deleteEntity(cur);
-    placeLike(np, pos, h, veh, seat);
+    if (wasBorrowed) {
+        g_borrowedNpc = false;
+        saveOriginal();
+    }
+    if (wasBorrowed) placeLike(np, pos, h, Vehicle{}, -2);
+    else placeLike(np, pos, h, veh, seat);
     show(np);
     if (hp > 0) ENTITY::SET_ENTITY_HEALTH(np, std::max(hp, ENTITY::GET_ENTITY_MAX_HEALTH(np, FALSE)), Entity{}, FALSE, FALSE);
     g_showUntil = util::now() + 2.0;
@@ -372,7 +515,6 @@ static bool setPlayerModelImpl(uint64_t k) {
     return true;
 }
 
-static bool restoreOriginalImpl();
 bool restoreOriginal() {
     const uint64_t before = modelOf(me());
     const bool ok = restoreOriginalImpl();
@@ -385,7 +527,7 @@ static bool restoreOriginalImpl() {
     loadOriginal();
     Ped cur = me();
     if (!g_original.valid()) return false;
-    if (cur == g_original) { hide(g_original, false); return true; }
+    if (cur == g_original) { hide(g_original, false); clearOriginal(); return true; }
     if (!exists(g_original)) {  // the game dropped it: get the story character back from its persistent record
         Ped back = storyPed(g_originalChar);
         if (!exists(back)) {
@@ -394,28 +536,28 @@ static bool restoreOriginalImpl() {
         }
         g_original = back;
     }
-    const Vector3 pos = coords(cur);
+    // From a borrowed NPC you come back beside it (it stays in the world, in its seat if it has one); from a model copy,
+    // where it is, and into its seat once the copy is gone.
+    const bool wasBorrowed = g_borrowedNpc;
+    const Vector3 pos = wasBorrowed ? offset(cur, 1.5f, 0.f, 0.f) : coords(cur);
     const float h = heading(cur);
     const Vehicle veh = PED::GET_VEHICLE_PED_IS_USING(cur, FALSE);
     const int seat = seatOf(cur, veh);
     hide(g_original, false);
     teleport(g_original, pos);
     ENTITY::SET_ENTITY_HEADING(g_original, h);
-    if (!takeControl(g_original)) {
+    if (!takeControl(g_original, wasBorrowed ? FALSE : TRUE)) {
         hide(g_original, true);
         return false;
     }
-    if (seat >= -1) {
-        Ped temp = cur;
-        deleteEntity(temp);  // frees the seat
-        placeLike(g_original, pos, h, veh, seat);
+    if (wasBorrowed) {
+        releaseBorrowed(cur);
     } else {
-        deleteEntity(cur);
+        deleteEntity(cur);  // frees the seat
+        if (seat >= -1) placeLike(g_original, pos, h, veh, seat);
     }
     show(g_original);
-    g_original = Ped{};
-    g_originalChar = 0;
-    saveOriginal();
+    clearOriginal();
     return true;
 }
 
@@ -429,8 +571,7 @@ void transformTick(double now) {
     if (!p.valid()) return;
     if (p == g_original) {  // control came back some other way (a cutscene, the game's own switch)
         hide(g_original, false);
-        g_original = Ped{};
-        saveOriginal();
+        clearOriginal();
         return;
     }
     if (now < g_showUntil && !player::state().invisible && !freecam::ghostOn() && !ENTITY::IS_ENTITY_VISIBLE(p))
@@ -498,6 +639,12 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }
+// A ped Kerosene only uses for a moment and deletes again (Saved NPCs tries looks on one): addons hear nothing of it.
+bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
+    QuietSpawn quiet;
+    return createPed(key, pos, heading, out);
+}
+
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     std::string why;
     // The game's async create leaves new peds invisible until a script shows them.
