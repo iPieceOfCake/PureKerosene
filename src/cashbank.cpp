@@ -1,8 +1,8 @@
 // Kerosene - Player > Cash & Bank, laid out like Menyoo's page: live balances, add / remove by account, deposits.
-// All the changing goes through wallet.cpp (the game's own inventory code, build 1.0.2.1). Accounts:
+// All the changing goes through wallet.cpp (the game's own inventory code, build 1.0.2.1). Accounts, named as the game names them:
 //   Pocket Cash        the wallet bucket (the game caps it at $20,000)
-//   Checking / Wallet  the first bank stack (BuckMe)
-//   Phone Savings      the other bank stacks: shown, not changeable (no write path known)
+//   BuckMe Checking    the game's bank balance (every stack of the bank bucket): the number on the HUD and in the BuckMe app
+//   Family Savings     the savings goal in the BuckMe app: shown only (it is not in the bank bucket; see findSavings)
 //   Safe / Stash Bag   the stash bucket
 #include "kerosene.h"
 #include <algorithm>
@@ -12,7 +12,7 @@ namespace cashbank {
 namespace {
 
 enum Account { Pocket = 0, Checking = 1, Stash = 2, AccountCount };
-const char* kAccountName[AccountCount] = {"Pocket Cash", "Checking / Wallet", "Safe / Stash Bag"};
+const char* kAccountName[AccountCount] = {"Pocket Cash", "BuckMe Checking", "Safe / Stash Bag"};
 const wallet::Bucket kBucket[AccountCount] = {wallet::Bucket::Wallet, wallet::Bucket::Bank, wallet::Bucket::Stash};
 int g_account = Pocket;
 
@@ -25,9 +25,23 @@ std::string money(int64_t v) {
     return (v < 0 ? "-$" : "$") + out;
 }
 
-struct Balances { bool ok = false; int64_t pocket = 0, bank = 0, stash = 0, total = 0, checking = 0, savings = 0; };
+struct Balances { bool ok = false; int64_t pocket = 0, checking = 0, stash = 0, total = 0, family = -1; };
 Balances g_bal;
 double g_nextRead = 0;
+uint32_t g_familyHash = 0;  // the currency container found to hold Family Savings (findSavings), 0 = not found yet
+
+uint32_t joaat(const std::string& s) {
+    uint32_t h = 0;
+    for (char c : s) { h += uint32_t((c >= 'A' && c <= 'Z') ? c + 32 : c); h += h << 10; h ^= h >> 6; }
+    h += h << 3; h ^= h >> 11; h += h << 15;
+    return h;
+}
+
+int64_t sumOf(const std::vector<int64_t>& v) {
+    int64_t t = 0;
+    for (int64_t q : v) if (q > 0) t += q;
+    return t;
+}
 
 const Balances& balances(bool force = false) {
     const double t = util::now();
@@ -37,15 +51,9 @@ const Balances& balances(bool force = false) {
     Balances b;
     if (wallet::balances(all) == wallet::Result::Ok) {
         b.ok = true;
-        b.pocket = all[0]; b.bank = all[1]; b.stash = all[2]; b.total = all[3];
-        int64_t first = 0;
-        int stacks = 0;
-        if (wallet::readBucket(wallet::Bucket::Bank, &first, &stacks) == wallet::Result::Ok && first >= 0 && first <= b.bank) {
-            b.checking = first;
-            b.savings = b.bank - first;
-        } else {
-            b.checking = b.bank;
-        }
+        b.pocket = all[0]; b.checking = all[1]; b.stash = all[2]; b.total = all[3];
+        std::vector<int64_t> st;
+        if (g_familyHash && wallet::probe(g_familyHash, &st) == wallet::Result::Ok) b.family = sumOf(st);
     }
     g_bal = b;
     return g_bal;
@@ -123,11 +131,49 @@ void repairCaps() {
     if (b.checking > wallet::kBuckMeCap) {
         int64_t before = 0, after = 0;
         const wallet::Result r = wallet::set(wallet::kBuckMeCap, &before, &after, wallet::Bucket::Bank);
-        util::notify("Checking / Wallet %s -> %s (%s)", money(before).c_str(), money(after).c_str(), wallet::text(r));
+        util::notify("BuckMe Checking %s -> %s (%s)", money(before).c_str(), money(after).c_str(), wallet::text(r));
         did = true;
     }
     if (!did) util::notify("Nothing overflowed: pocket cash %s of %s", money(b.pocket).c_str(), money(wallet::kWalletCap).c_str());
     balances(true);
+}
+
+// Diagnostic: lists the stacks of the three known containers and tries a list of likely names for the others, to find where
+// the BuckMe app's Family Savings lives. Everything goes to ViceHook.log ("cash stacks:" lines); nothing is written.
+void findSavings() {
+    if (!wallet::supported()) return util::notify("Not available on this game build");
+    const struct { const char* name; uint32_t hash; } known[] = {
+        {"PATHSET_PLAYER_CURRENCY", 0x96F2DE61u}, {"PATHSET_PLAYER_CURRENCY_BANK", 0x545AA73Au}, {"PATHSET_PLAYER_CURRENCY_STASH", 0xA1768710u}};
+    std::vector<int64_t> st;
+    for (const auto& k : known) {
+        const wallet::Result r = wallet::probe(k.hash, &st);
+        std::string list;
+        for (size_t i = 0; i < st.size(); ++i) list += (i ? "," : "") + std::to_string(st[i]);
+        util::log("cash stacks: %s %08X: %s [%s]", k.name, k.hash, wallet::text(r), list.c_str());
+    }
+    static const char* kSuffix[] = {"SAVINGS", "FAMILY_SAVINGS", "SAVINGS_FAMILY", "PHONE_SAVINGS", "SAVINGS_GOAL", "GOAL", "FAMILY", "VAULT",
+        "SAFE", "CHECKING", "BUCKME", "BUCKME_SAVINGS", "BUCKME_CHECKING", "SAVINGS_ACCOUNT", "SAVE", "SAVED", "JOINT", "JOINT_SAVINGS", "SHARED",
+        "SHARED_SAVINGS", "HOME", "HOUSE", "NEST_EGG", "RAINY_DAY", "EMERGENCY", "TRUST", "INVEST", "INVESTMENT", "STASH_BAG", "SAFE_BOX",
+        "DEPOSIT", "ESCROW", "BANK_SAVINGS", "BANK_2", "BANK_CHECKING", "SPLIT", "REWARD", "REWARDS", "PERKS", "BANK_SAVINGS_FAMILY", "FAMILY_BANK", "SAVINGS_1", "SAVINGS_2"};
+    static const char* kPrefix[] = {"PATHSET_PLAYER_CURRENCY_", "PATHSET_PLAYER_"};
+    int found = 0, tried = 0;
+    uint32_t pick = 0;
+    for (const char* pre : kPrefix)
+        for (const char* suf : kSuffix) {
+            const std::string name = std::string(pre) + suf;
+            const uint32_t h = joaat(name);
+            ++tried;
+            const wallet::Result r = wallet::probe(h, &st);
+            if (r == wallet::Result::Invalid || r == wallet::Result::NotReady) continue;
+            ++found;
+            std::string list;
+            for (size_t i = 0; i < st.size(); ++i) list += (i ? "," : "") + std::to_string(st[i]);
+            util::log("cash stacks: FOUND %s %08X: %s [%s]", name.c_str(), h, wallet::text(r), list.c_str());
+            if (r == wallet::Result::Ok && (!pick || sumOf(st) == 100000)) pick = h;
+        }
+    if (pick) g_familyHash = pick;
+    balances(true);
+    util::notify("Searched %d names: %d containers found (see ViceHook.log, lines starting 'cash stacks')", tried, found);
 }
 
 const int64_t kAdd[] = {1000, 10000, 100000, 1000000, 10000000};
@@ -145,13 +191,19 @@ void build(ui::Menu& m) {
                                 : " Not available: " + why + ".";
     section(m, "LIVE STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); }).exp();
-    m.info("Checking / Wallet", "Your bank balance, the first bank stack (BuckMe).", [] { const auto& b = balances(); return b.ok ? money(b.checking) : std::string("n/a"); }).exp();
-    m.info("Phone Savings", "Any savings stacks on your phone's bank. Shown only: no way to change them is known yet.", [] { const auto& b = balances(); return b.ok ? money(b.savings) : std::string("n/a"); }).exp();
+    m.info("BuckMe Checking", "Your BuckMe checking account: the number on the HUD and at the top of the BuckMe app.", [] { const auto& b = balances(); return b.ok ? money(b.checking) : std::string("n/a"); }).exp();
+    m.info("Family Savings", "The savings goal in the BuckMe app. Shown only: it can't be added to or removed here.", [] {
+        const auto& b = balances();
+        return !b.ok ? std::string("n/a") : b.family >= 0 ? money(b.family) : std::string("not found");
+    }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
-    m.info("Total Net Cash", "The game's own total of all of them.", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
+    m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
              "brings it back down to the limit.", [] { repairCaps(); });
+    if (ok) m.exp(); else m.na();
+    m.action("Find Family Savings (Diagnostic)", "Looks for where the BuckMe app's Family Savings is kept and writes what it finds to ViceHook.log "
+             "(lines starting 'cash stacks'). Reads only, changes nothing.", [] { findSavings(); });
     if (ok) m.exp(); else m.na();
 
     section(m, "ADD STORY MODE CASH (LIVE)");

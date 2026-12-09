@@ -369,6 +369,29 @@ Result readBucket(Bucket bucket, int64_t* quantity, int* stacks) {
     return Result::Ok;
 }
 
+// Diagnostic: the cash stacks of any currency container, by the hash of its name (PATHSET_PLAYER_CURRENCY[_X]). Invalid: the game has no
+// such container; NoCashItem: it has one and it is empty. Nothing is written.
+Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks) {
+    if (g_faulted) return Result::Faulted;
+    if (!check()) return Result::Unsupported;
+    uint64_t ped = 0;
+    if (!guardedPed(&ped)) return Result::NoPlayer;
+    Scan scan{};
+    scan.lookup = reinterpret_cast<ItemLookupFn>(g_base + kItemLookupRva);
+    const int walked = guardedCollect(ped, bucketHash, &scan);
+    if (walked == 3) return faulted("the inventory walk");
+    if (walked == 2) return Result::Invalid;
+    if (walked != 0) return Result::NotReady;
+    if (stacks) stacks->clear();
+    if (scan.count == 0) return Result::NoCashItem;
+    for (uint32_t k = 0; k < scan.count; ++k) {
+        int64_t qty = -1;
+        peek(scan.items[k] + kQtyOff, &qty, 8);
+        if (stacks) stacks->push_back(qty);
+    }
+    return Result::Ok;
+}
+
 Result balances(int64_t out[4]) {
     if (g_faulted) return Result::Faulted;
     if (!check()) return Result::Unsupported;
@@ -389,6 +412,7 @@ bool supported(std::string* why) {
     return false;
 }
 Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
+Result probe(uint32_t, std::vector<int64_t>*) { return Result::Unsupported; }
 Result balances(int64_t*) { return Result::Unsupported; }
 Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
