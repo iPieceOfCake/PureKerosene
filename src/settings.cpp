@@ -273,15 +273,6 @@ int buildMenu() {
                     return ui::settings.keys[int(h)] ? name : name + " (auto)";
                 });
         }
-        for (int i = 1; i < int(ui::Hotkey::Count); ++i) {
-            const ui::Hotkey h = ui::Hotkey(i);
-            m.action(std::string("Clear ") + ui::hotkeyLabel(h), "Leaves this hotkey unassigned: no key does it until you pick one again.", [h] {
-                ui::settings.keys[int(h)] = -1;
-                save();
-                util::notify("%s: no key", ui::hotkeyLabel(h));
-                ui::refresh();
-            });
-        }
         m.action("Assign Key To Option", "The key you press on a highlighted action in the menu to bind a key to it. Press this, then the key.", [] {
                 ui::captureKey([](int vk) {
                     if (!vk) return ui::refresh();
