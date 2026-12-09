@@ -391,35 +391,8 @@ int buildMenu() {
             game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
             util::notify("Brought the other character");
         });
-    // ---- Cash & Bank page ----
-    ui::get(cashM)
-        .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
-              "below change it. n/a while it can't be read.", cashText).exp()
-        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
-    {
-        std::string why;
-        const bool ok = wallet::supported(&why);
-        const char* tail = " The Cash row above shows the new amount at once, but the game's own cash display only catches up after your next "
-                           "purchase or when you open a shop. The wallet holds at most $20,000 (the game's own limit; shops take cash for purchases up to $1,000 "
-                           "and charge bigger ones to your BuckMe account). Needs at least $1 in your wallet first (the game removes an empty cash item). "
-                           "Works through the game's inventory code on game build 1.0.2.1 only.";
-        ui::get(cashM)
-            .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(false); });
-        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
-        ui::get(cashM)
-            .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
-        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
-        const char* buckTail = " Your bank balance is BuckMe plus any savings account; Add raises BuckMe. The row above shows the new balance at once; the "
-                               "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";
-        ui::get(cashM)
-            .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus any savings account), refreshed once a second. n/a while it can't be read.", buckText).exp()
-            .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
-            .action("Add BuckMe", ok ? std::string("Adds the BuckMe Amount to your BuckMe balance.") + buckTail : "Not available: " + why + ".", [] { buckChange(false); });
-        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
-        ui::get(cashM)
-            .action("Set BuckMe", "Not available yet: setting the BuckMe balance doesn't work reliably, so it's switched off. Use Add BuckMe.", [] {})
-            .na();
-    }
+    // ---- Cash & Bank page: cashbank.cpp ----
+    cashbank::fill(cashM);
     return id;
 }
 

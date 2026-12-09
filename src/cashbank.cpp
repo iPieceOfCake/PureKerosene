@@ -1,0 +1,200 @@
+// Kerosene - Player > Cash & Bank, laid out like Menyoo's page: live balances, add / remove by account, deposits.
+// All the changing goes through wallet.cpp (the game's own inventory code, build 1.0.2.1). Accounts:
+//   Pocket Cash        the wallet bucket (the game caps it at $20,000)
+//   Checking / Wallet  the first bank stack (BuckMe)
+//   Phone Savings      the other bank stacks: shown, not changeable (no write path known)
+//   Safe / Stash Bag   the stash bucket
+#include "kerosene.h"
+#include <algorithm>
+#include <cctype>
+
+namespace cashbank {
+namespace {
+
+enum Account { Pocket = 0, Checking = 1, Stash = 2, AccountCount };
+const char* kAccountName[AccountCount] = {"Pocket Cash", "Checking / Wallet", "Safe / Stash Bag"};
+const wallet::Bucket kBucket[AccountCount] = {wallet::Bucket::Wallet, wallet::Bucket::Bank, wallet::Bucket::Stash};
+int g_account = Pocket;
+
+std::string money(int64_t v) {
+    std::string d = std::to_string(v < 0 ? -v : v), out;
+    for (size_t i = 0; i < d.size(); ++i) {
+        if (i && (d.size() - i) % 3 == 0) out += ',';
+        out += d[i];
+    }
+    return (v < 0 ? "-$" : "$") + out;
+}
+
+struct Balances { bool ok = false; int64_t pocket = 0, bank = 0, stash = 0, total = 0, checking = 0, savings = 0; };
+Balances g_bal;
+double g_nextRead = 0;
+
+const Balances& balances(bool force = false) {
+    const double t = util::now();
+    if (!force && t < g_nextRead) return g_bal;
+    g_nextRead = t + 0.5;
+    int64_t all[4] = {};
+    Balances b;
+    if (wallet::balances(all) == wallet::Result::Ok) {
+        b.ok = true;
+        b.pocket = all[0]; b.bank = all[1]; b.stash = all[2]; b.total = all[3];
+        int64_t first = 0;
+        int stacks = 0;
+        if (wallet::readBucket(wallet::Bucket::Bank, &first, &stacks) == wallet::Result::Ok && first >= 0 && first <= b.bank) {
+            b.checking = first;
+            b.savings = b.bank - first;
+        } else {
+            b.checking = b.bank;
+        }
+    }
+    g_bal = b;
+    return g_bal;
+}
+
+int64_t cap(Account a) { return a == Pocket ? wallet::kWalletCap : a == Checking ? wallet::kBuckMeCap : wallet::kBuckMeCap; }
+
+int64_t current(Account a) {
+    const Balances& b = balances(true);
+    return a == Pocket ? b.pocket : a == Checking ? b.checking : b.stash;
+}
+
+void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
+    if (r == wallet::Result::Ok) {
+        util::notify("%s: %s %s -> %s", kAccountName[a], what, money(before).c_str(), money(after).c_str());
+        if (a == Pocket) util::notify("The game's cash display catches up after your next purchase or shop visit");
+    } else if (r == wallet::Result::AtLimit) {
+        util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str());
+    } else {
+        util::notify("%s not changed: %s", kAccountName[a], wallet::text(r));
+    }
+    balances(true);
+}
+
+void addTo(Account a, int64_t amount) {
+    int64_t before = 0, after = 0;
+    const wallet::Result r = wallet::add(amount, &before, &after, kBucket[a]);
+    report(a, r, before, after, "added");
+    if (r == wallet::Result::Ok && after < before + amount) util::notify("%s holds at most %s here", kAccountName[a], money(cap(a)).c_str());
+}
+
+void removeFrom(Account a, int64_t amount) {
+    const int64_t now = current(a);
+    if (now <= 0) return util::notify("%s is empty", kAccountName[a]);
+    const int64_t target = std::max<int64_t>(1, now - amount);  // the game removes an emptied cash item, so one dollar stays
+    int64_t before = 0, after = 0;
+    report(a, wallet::set(target, &before, &after, kBucket[a]), before, after, "removed");
+}
+
+void setTo(Account a, int64_t value) {
+    int64_t before = 0, after = 0;
+    report(a, wallet::set(std::max<int64_t>(1, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
+}
+
+bool parseMoney(const std::string& s, int64_t* out) {
+    int64_t v = 0;
+    bool any = false;
+    for (char c : s) {
+        if (std::isdigit((unsigned char)c)) { any = true; v = v * 10 + (c - '0'); if (v > 100000000000LL) return false; }
+        else if (c == '$' || c == ',' || c == ' ' || c == '.') { if (c == '.') break; }
+        else return false;
+    }
+    *out = v;
+    return any;
+}
+
+void askAmount(const char* prompt, std::function<void(int64_t)> done) {
+    ui::textInput(prompt, "", [done](const std::string& s) {
+        int64_t v = 0;
+        if (!parseMoney(s, &v) || v <= 0) return util::notify("Type a whole dollar amount, like 25000");
+        done(v);
+    });
+}
+
+void repairCaps() {
+    const Balances& b = balances(true);
+    if (!b.ok) return util::notify("Can't read the balances: %s", "the game's wallet code isn't available");
+    bool did = false;
+    if (b.pocket > wallet::kWalletCap) {
+        int64_t before = 0, after = 0;
+        const wallet::Result r = wallet::set(wallet::kWalletCap, &before, &after, wallet::Bucket::Wallet);
+        util::notify("Pocket Cash %s -> %s (%s)", money(before).c_str(), money(after).c_str(), wallet::text(r));
+        did = true;
+    }
+    if (b.checking > wallet::kBuckMeCap) {
+        int64_t before = 0, after = 0;
+        const wallet::Result r = wallet::set(wallet::kBuckMeCap, &before, &after, wallet::Bucket::Bank);
+        util::notify("Checking / Wallet %s -> %s (%s)", money(before).c_str(), money(after).c_str(), wallet::text(r));
+        did = true;
+    }
+    if (!did) util::notify("Nothing overflowed: pocket cash %s of %s", money(b.pocket).c_str(), money(wallet::kWalletCap).c_str());
+    balances(true);
+}
+
+const int64_t kAdd[] = {1000, 10000, 100000, 1000000, 10000000};
+const int64_t kDeposit[] = {100000, 1000000};
+
+void section(ui::Menu& m, const char* title) {
+    m.info(std::string("--  ") + title + "  --", "", [] { return std::string(); });
+}
+
+void build(ui::Menu& m) {
+    std::string why;
+    const bool ok = wallet::supported(&why);
+    const std::string note = ok ? " Works through the game's inventory code on game build 1.0.2.1 only. The game's own cash display "
+                                  "catches up after your next purchase or shop visit."
+                                : " Not available: " + why + ".";
+    section(m, "LIVE STORY MODE BALANCES");
+    m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); }).exp();
+    m.info("Checking / Wallet", "Your bank balance, the first bank stack (BuckMe).", [] { const auto& b = balances(); return b.ok ? money(b.checking) : std::string("n/a"); }).exp();
+    m.info("Phone Savings", "Any savings stacks on your phone's bank. Shown only: no way to change them is known yet.", [] { const auto& b = balances(); return b.ok ? money(b.savings) : std::string("n/a"); }).exp();
+    m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
+    m.info("Total Net Cash", "The game's own total of all of them.", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
+    m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
+    m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
+             "brings it back down to the limit.", [] { repairCaps(); });
+    if (ok) m.exp(); else m.na();
+
+    section(m, "ADD STORY MODE CASH (LIVE)");
+    m.list("Cash Account", &g_account, {kAccountName[0], kAccountName[1], kAccountName[2]},
+           "Which account the add and remove rows below change.", [] { ui::refresh(); });
+    const Account a = Account(g_account);
+    for (int64_t v : kAdd) {
+        m.action("Add " + money(v) + " (" + kAccountName[a] + ")", "Adds " + money(v) + " to " + kAccountName[a] + "." + note,
+                 [v] { addTo(Account(g_account), v); });
+        if (ok) m.exp(); else m.na();
+    }
+    m.action("Set Exact Cash... (" + std::string(kAccountName[a]) + ")", "Type the amount " + std::string(kAccountName[a]) + " should hold." + note,
+             [] { askAmount("Set the account to (whole dollars):", [](int64_t v) { setTo(Account(g_account), v); }); });
+    if (ok) m.exp(); else m.na();
+
+    section(m, "REMOVE STORY MODE CASH (LIVE)");
+    for (int64_t v : kAdd) {
+        m.action("Remove " + money(v) + " (" + kAccountName[a] + ")", "Takes " + money(v) + " out of " + kAccountName[a] + "; one dollar always stays (the game removes an empty cash item)." + note,
+                 [v] { removeFrom(Account(g_account), v); });
+        if (ok) m.exp(); else m.na();
+    }
+    m.action("Remove Custom Cash... (" + std::string(kAccountName[a]) + ")", "Type an amount to take out." + note,
+             [] { askAmount("Remove (whole dollars):", [](int64_t v) { removeFrom(Account(g_account), v); }); });
+    if (ok) m.exp(); else m.na();
+    m.action("Zero Out Account (" + std::string(kAccountName[a]) + ")", "Takes everything out except one dollar (the game removes an empty cash item)." + note,
+             [] { setTo(Account(g_account), 1); });
+    if (ok) m.exp(); else m.na();
+
+    section(m, "DIRECT SAFE / STASH SHORTCUTS");
+    for (int64_t v : kDeposit) {
+        m.action("Deposit " + money(v) + " to Safe / Stash Bag", "Adds " + money(v) + " to the safe / stash bag." + note,
+                 [v] { addTo(Stash, v); });
+        if (ok) m.exp(); else m.na();
+    }
+}
+
+}  // namespace
+
+void fill(int menuId) {
+    ui::get(menuId).rebuild = [](ui::Menu& m) {
+        m.items.clear();
+        build(m);
+    };
+}
+
+}  // namespace cashbank

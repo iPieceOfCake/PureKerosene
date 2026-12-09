@@ -39,7 +39,7 @@ const char* text(Result r) {
     return "?";
 }
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && (defined(_MSC_VER) || defined(__clang__))  // Zig (clang, MinGW) builds it too: __try needs -fms-extensions
 namespace {
 constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint32_t kMoneyItem = 0x7C407083u;      // joaat("currency_cash"): the item's type

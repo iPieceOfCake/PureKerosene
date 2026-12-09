@@ -121,6 +121,9 @@ int buildItems();
 void tick(double now);
 void releaseInput();
 }  // namespace extras
+namespace cashbank {
+void fill(int menuId);  // Player > Cash & Bank (cashbank.cpp)
+}  // namespace cashbank
 namespace pausemenu {
 void beat();
 void shutdown();
