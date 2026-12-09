@@ -1604,12 +1604,13 @@ void drawMenu() {
         if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
+        // Bind Key: the keyboard key chosen in Menu Settings > Hotkeys > Assign Key To Option, lit on an action row (not on the
+        // Hotkeys page). Shown with the pad too: the key is still pressed on the keyboard.
+        const bool canBind = cur && cur->type == Type::Action && !cur->bindId.empty() && get(f.menu).title != "Hotkeys";
+        const float q = w / 4.f;
         if (!g_usingPad) {
             footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
-            // Bind Key: the key chosen in Menu Settings > Hotkeys > Assign Key To Option, lit on an action row (not on the Hotkeys page)
-            const bool canBind = cur && cur->type == Type::Action && !cur->bindId.empty() && get(f.menu).title != "Hotkeys";
-            const float q = w / 4.f;
             footerCell(i18n::tr("Enter: Select").c_str(), x, q, r2, true);
             footerCell(i18n::tr("Backspace: Back").c_str(), x + q, q, r2, true);
             footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x + q * 2.f, q, r2, canBind);
@@ -1617,9 +1618,10 @@ void drawMenu() {
         } else {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
-            footerCell(i18n::tr("A: Select").c_str(), x, w / 3.f, r2, true);
-            footerCell(i18n::tr("B: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
-            footerCell(i18n::tr("RB+Left: Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            footerCell(i18n::tr("A: Select").c_str(), x, q, r2, true);
+            footerCell(i18n::tr("B: Back").c_str(), x + q, q, r2, true);
+            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x + q * 2.f, q, r2, canBind);
+            footerCell(i18n::tr("RB+Left: Close").c_str(), x + q * 3.f, q, r2, true);
         }
         y += fh * 2.f + PY(4);
     } else {
