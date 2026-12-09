@@ -88,14 +88,14 @@ void addTo(Account a, int64_t amount) {
 void removeFrom(Account a, int64_t amount) {
     const int64_t now = current(a);
     if (now <= 0) return util::notify("%s is empty", kAccountName[a]);
-    const int64_t target = std::max<int64_t>(1, now - amount);  // the game removes an emptied cash item, so one dollar stays
+    const int64_t target = std::max<int64_t>(0, now - amount);  // 0 is allowed: the game may then delete the emptied item
     int64_t before = 0, after = 0;
     report(a, wallet::set(target, &before, &after, kBucket[a]), before, after, "removed");
 }
 
 void setTo(Account a, int64_t value) {
     int64_t before = 0, after = 0;
-    report(a, wallet::set(std::max<int64_t>(1, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
+    report(a, wallet::set(std::max<int64_t>(0, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
 }
 
 bool parseMoney(const std::string& s, int64_t* out) {
@@ -113,7 +113,7 @@ bool parseMoney(const std::string& s, int64_t* out) {
 void askAmount(const char* prompt, std::function<void(int64_t)> done) {
     ui::textInput(prompt, "", [done](const std::string& s) {
         int64_t v = 0;
-        if (!parseMoney(s, &v) || v <= 0) return util::notify("Type a whole dollar amount, like 25000");
+        if (!parseMoney(s, &v) || v < 0) return util::notify("Type a whole dollar amount, like 25000");
         done(v);
     });
 }
@@ -180,15 +180,15 @@ void build(ui::Menu& m) {
 
     section(m, "REMOVE STORY MODE CASH (LIVE)");
     for (int64_t v : kAdd) {
-        m.action("Remove " + money(v) + " (" + kAccountName[a] + ")", "Takes " + money(v) + " out of " + kAccountName[a] + "; one dollar always stays (the game removes an empty cash item)." + note,
+        m.action("Remove " + money(v) + " (" + kAccountName[a] + ")", "Takes " + money(v) + " out of " + kAccountName[a] + ". Down to $0 is allowed; the game may then remove the empty cash item, and Add needs one to exist (pick up any cash to get it back)." + note,
                  [v] { removeFrom(Account(g_account), v); });
         if (ok) m.exp(); else m.na();
     }
     m.action("Remove Custom Cash... (" + std::string(kAccountName[a]) + ")", "Type an amount to take out." + note,
              [] { askAmount("Remove (whole dollars):", [](int64_t v) { removeFrom(Account(g_account), v); }); });
     if (ok) m.exp(); else m.na();
-    m.action("Zero Out Account (" + std::string(kAccountName[a]) + ")", "Takes everything out except one dollar (the game removes an empty cash item)." + note,
-             [] { setTo(Account(g_account), 1); });
+    m.action("Zero Out Account (" + std::string(kAccountName[a]) + ")", "Takes the account to exactly $0. The game may then remove the empty cash item, and Add needs one to exist (pick up any cash to get it back)." + note,
+             [] { setTo(Account(g_account), 0); });
     if (ok) m.exp(); else m.na();
 
     section(m, "DIRECT SAFE / STASH SHORTCUTS");

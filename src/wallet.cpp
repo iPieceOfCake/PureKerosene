@@ -238,7 +238,7 @@ Result faulted(const char* where) {
 Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_t* afterOut) {
     if (g_faulted) return Result::Faulted;
     if (!check()) return Result::Unsupported;
-    if (v < 1) return Result::Invalid;  // never ask for 0: the game may delete an emptied item, and then there is nothing left to change
+    if (v < 0 || (v == 0 && !absolute)) return Result::Invalid;  // Set may ask for 0 (the game may then delete the emptied item: Add needs a cash item to exist)
     const bool isWallet = bucket == Bucket::Wallet;
     const int64_t limit = isWallet ? kWalletCap : kBuckMeCap;
     if (v > limit && absolute) v = limit;
@@ -285,11 +285,11 @@ Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_
     int64_t delta = target - now;
     if (delta >= 0 || isWallet) {
         nq[0] = qty + delta;
-        if (nq[0] < 1) return Result::Invalid;  // would empty the stack (the game may delete it) or take away more than it holds
+        if (nq[0] < (target == 0 ? 0 : 1)) return Result::Invalid;  // takes away more than it holds (or empties it when 0 wasn't asked for)
     } else {
         int64_t cut = -delta;
         for (int k = int(scan.count) - 1; k >= 0 && cut > 0; --k) {
-            const int64_t take = std::min(nq[k] - 1, cut);
+            const int64_t take = std::min(nq[k] - (target == 0 ? 0 : 1), cut);
             if (take > 0) { nq[k] -= take; cut -= take; }
         }
         if (cut > 0) return Result::Invalid;
