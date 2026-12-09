@@ -121,6 +121,13 @@ int buildItems();
 void tick(double now);
 void releaseInput();
 }  // namespace extras
+namespace pausemenu {
+void beat();
+void shutdown();
+bool keyDown(int vk);
+int takePresses(int vk);
+void clearKeys();
+}  // namespace pausemenu
 namespace padmute {
 void set(bool on);   // pad readings the game's import table sees: zero while on
 void restore();      // the game's own functions back

@@ -9,6 +9,8 @@
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include <sstream>
+#include <atomic>
+#include <mutex>
 
 #include <deque>
 #include <fstream>
@@ -1163,6 +1165,21 @@ bool gateExperimental(const Item& it) {
     return true;
 }
 
+// The pause thread (pausemenu.cpp) never calls game functions: what an item's callback would do is queued and run by the
+// UI fiber (drainDeferred) once the game is running again.
+std::atomic<bool> g_onPauseThread{false};
+std::mutex g_defMx;
+std::vector<std::function<void()>> g_deferred;
+void runFn(const std::function<void()>& f) {
+    if (!f) return;
+    if (g_onPauseThread) {
+        std::lock_guard<std::mutex> lk(g_defMx);
+        g_deferred.push_back(f);
+        return;
+    }
+    f();
+}
+
 void adjust(Item& it, int dir) {
     if (!gateExperimental(it)) return;
     bool changed = false;
@@ -1190,18 +1207,18 @@ void adjust(Item& it, int dir) {
     }
     default: break;
     }
-    if (changed && it.fn) it.fn();
+    if (changed && it.fn) runFn(it.fn);
 }
 
 void activate(Item& it) {
     switch (it.type) {
     case Type::Action:
-        if (gateExperimental(it) && it.fn) it.fn();
+        if (gateExperimental(it) && it.fn) runFn(it.fn);
         break;
     case Type::Toggle: adjust(it, +1); break;
     case Type::Link:
         if (it.badge == Badge::NA) { gateExperimental(it); break; }
-        if (it.fn) it.fn();
+        if (it.fn) runFn(it.fn);
         push(it.target);
         break;
     case Type::Info:
@@ -1241,7 +1258,7 @@ void navigate() {
         }
         if (settings.bindKey > 0 && g_pressedNow[settings.bindKey] && !g_capturing) {
             Item& cur = items[size_t(f.sel)];
-            if (cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
+            if (!g_onPauseThread && cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
     }
@@ -1733,6 +1750,24 @@ void drawBindPrompt() {
 }
 }  // namespace
 
+static void animateAndDraw(double now, float dt) {
+    // Animation
+    float target = g_open ? 1.f : 0.f, step = dt / 0.14f;
+    g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
+    if (!g_nav.empty()) {
+        Frame& f = g_nav.back();
+        clampScroll(f, int(get(f.menu).items.size()));
+        float hlT = float(f.sel - f.top);
+        if (g_snap) { g_hl = hlT; g_snap = false; }
+        else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 24.f));
+        if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
+    }
+    static double nextMetrics = 0;
+    if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
+    if (g_fade > 0.001f) drawMenu();
+    drawBindPrompt();
+}
+
 void tick(double now, float dt) {
     bindsLoad();
     displayCaptureTick(now);
@@ -1750,21 +1785,40 @@ void tick(double now, float dt) {
         else g_blockLinger = false;
     }
 
-    // Animation
-    float target = g_open ? 1.f : 0.f, step = dt / 0.14f;
-    g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
-    if (!g_nav.empty()) {
-        Frame& f = g_nav.back();
-        clampScroll(f, int(get(f.menu).items.size()));
-        float hlT = float(f.sel - f.top);
-        if (g_snap) { g_hl = hlT; g_snap = false; }
-        else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 24.f));
-        if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
+    animateAndDraw(now, dt);
+}
+
+
+// Pause thread only (pausemenu.cpp), while the game's scripts are stalled: the menu's input, navigation and drawing.
+void pauseFrame(double now, float dt) {
+    g_onPauseThread = true;
+    for (int k = 8; k < 256; ++k) {
+        if (k >= 0xC3 && k <= 0xDA) continue;  // pad buttons: pollPad
+        const int n = pausemenu::takePresses(k);
+        g_down[k] = pausemenu::keyDown(k) && gameInFront();
+        if (n > 0 && gameInFront()) { g_presses[k] += n; g_usingPad = false; }
     }
-    static double nextMetrics = 0;
-    if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
-    if (g_fade > 0.001f) drawMenu();
-    drawBindPrompt();
+    updateInput(now);
+    if (g_text.active) {
+        textInputFrame();
+    } else {
+        if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
+        else if (g_open) navigate();
+    }
+    if (g_open) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+    padmute::set(g_open && settings.muteInput);
+    animateAndDraw(now, dt);
+    toasts::draw();
+    g_onPauseThread = false;
+}
+
+void drainDeferred() {
+    std::vector<std::function<void()>> run;
+    {
+        std::lock_guard<std::mutex> lk(g_defMx);
+        run.swap(g_deferred);
+    }
+    for (auto& f : run) f();
 }
 
 }  // namespace ui

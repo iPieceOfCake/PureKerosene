@@ -84,6 +84,8 @@ void uiMain() {
     bool recovered = false;
     double last = util::now();
     for (;;) {
+        pausemenu::beat();
+        ui::drainDeferred();
         const double now = util::now();
         const float dt = float(std::min(0.1, std::max(0.0, now - last)));
         last = now;
@@ -150,6 +152,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         break;
     case DLL_PROCESS_DETACH:
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
+        pausemenu::shutdown();    // the pause thread off (a short wait)
         padmute::restore();       // the game's pad functions back in its import table (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);

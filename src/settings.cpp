@@ -91,6 +91,7 @@ void load() {
     s.toastX = std::max(0.f, std::min(0.90f, ini.getf("toast_x", s.toastX)));
     s.toastY = std::max(0.f, std::min(0.90f, ini.getf("toast_y", s.toastY)));
     s.muteInput = ini.geti("mute_input", s.muteInput) != 0;
+    s.pauseMenu = ini.geti("pause_menu", s.pauseMenu) != 0;
     {
         const std::string bk = util::lower(util::trim(ini.get("bind_key", "delete")));
         const int vk = ui::keyFromName(bk);
@@ -126,6 +127,7 @@ void save() {
     ini.setf("toast_x", s.toastX);
     ini.setf("toast_y", s.toastY);
     ini.seti("mute_input", s.muteInput);
+    ini.seti("pause_menu", s.pauseMenu);
     ini.set("bind_key", ui::keyName(s.bindKey));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
@@ -173,6 +175,9 @@ int buildMenu() {
         .toggle("Mute Game Input While Open", &s.muteInput,
                 "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
                 "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
+        .toggle("Menu On Pause Screen (EXP)", &s.pauseMenu,
+                "Experimental: lets the menu open and work while GTA's pause menu is open. Actions you pick there run when you resume. "
+                "Switching it on starts a small helper thread; if the game misbehaves, switch it off.", persist)
         .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
@@ -202,6 +207,7 @@ int buildMenu() {
             for (int i = 0; i < int(ui::Hotkey::Count); ++i) ui::settings.keys[i] = keep.keys[i];  // Hotkeys has its own reset
             ui::settings.bindKey = keep.bindKey;
             ui::settings.muteInput = keep.muteInput;
+            ui::settings.pauseMenu = keep.pauseMenu;
             save();
             util::notify("Menu UI reset");
         })

@@ -201,6 +201,8 @@ void pop();
 void open();
 void close();
 bool isOpen();
+void pauseFrame(double now, float dt);  // pause thread only: input, navigation and drawing while the game's scripts are stalled
+void drainDeferred();                   // UI fiber: run what the pause thread queued
 void refresh();  // re-run the current menu's rebuild()
 int currentMenu();
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
@@ -248,6 +250,7 @@ struct Settings {
     float toastX = 0.010f, toastY = 0.040f;
     // Mute the game's input while the menu is open (keyboard is always blocked; this adds the controller)
     bool muteInput = false;
+    bool pauseMenu = false;  // EXP: the menu on the game's pause screen (pausemenu.cpp)
     int bindKey = 0x2E;         // VK_DELETE: on a highlighted action row it starts "bind a key to this"
 };
 extern Settings settings;
