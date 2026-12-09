@@ -121,6 +121,10 @@ int buildItems();
 void tick(double now);
 void releaseInput();
 }  // namespace extras
+namespace padmute {
+void set(bool on);   // pad readings the game's import table sees: zero while on
+void restore();      // the game's own functions back
+}  // namespace padmute
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

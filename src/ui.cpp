@@ -1586,9 +1586,13 @@ void drawMenu() {
         if (!g_usingPad) {
             footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
-            footerCell(i18n::tr("Enter: Select").c_str(), x, w / 3.f, r2, true);
-            footerCell(i18n::tr("Backspace: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
-            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            // Bind Key: the key chosen in Menu Settings > Hotkeys > Assign Key To Option, lit on an action row (not on the Hotkeys page)
+            const bool canBind = cur && cur->type == Type::Action && !cur->bindId.empty() && get(f.menu).title != "Hotkeys";
+            const float q = w / 4.f;
+            footerCell(i18n::tr("Enter: Select").c_str(), x, q, r2, true);
+            footerCell(i18n::tr("Backspace: Back").c_str(), x + q, q, r2, true);
+            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x + q * 2.f, q, r2, canBind);
+            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + q * 3.f, q, r2, true);
         } else {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);

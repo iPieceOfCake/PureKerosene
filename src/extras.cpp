@@ -17,11 +17,7 @@ constexpr uint64_t N_SET_SPECIAL_METER   = 0x74C5D2DAF356C98Eull;  // (ped, int,
 constexpr uint64_t N_START_ITEM_INTERACT = 0xABA16E88DDC31078ull;  // (ped, record*) -> bool
 constexpr uint64_t N_CLEAR_ITEM_INTERACT = 0x32E3EBB80583BA39ull;  // (ped, bool, bool, bool) -> handle
 
-constexpr uint64_t N_DISABLE_CONTROL_ACTION = 0xF863094301664992ull;  // (group, control hash, bool disable)
-constexpr uint64_t N_SET_PLAYER_CONTROL   = 0xD9EE36D7A7D55161ull;  // (player, bool hasControl, int flags)
-constexpr uint64_t N_IS_PLAYER_CONTROL_ON = 0xBF3072E0CFFAE89Eull;  // (player) -> bool
 
-bool g_muted = false;  // we switched the player's control off (menu open + Mute Game Input): so we switch it back
 bool g_infiniteBoost = false;
 double g_nextBoost = 0;
 
@@ -159,62 +155,11 @@ int buildItems() {
     return id;
 }
 
-// Mute Game Input While Open: the player's control is off while the menu is open, so no key or pad button reaches the game.
-void releaseInput() {
-    if (!g_muted) return;
-    g_muted = false;
-    vh::invoke<void>(N_SET_PLAYER_CONTROL, game::player(), true, 0);
-}
-
-// Hash of a control name the way the game does it (Jenkins one-at-a-time, lower case).
-constexpr uint32_t joaat(const char* s) {
-    uint32_t h = 0;
-    for (; *s; ++s) { h += uint32_t((*s >= 'A' && *s <= 'Z') ? *s + 32 : *s); h += h << 10; h ^= h >> 6; }
-    h += h << 3; h ^= h >> 11; h += h << 15;
-    return h;
-}
-
-// Controls switched off every frame while muted. SET_PLAYER_CONTROL alone leaves the camera, the sticks and Start working,
-// so these are named one by one (the names are the RAGE ones; a name this game doesn't know is simply ignored).
-constexpr uint32_t kMuteControls[] = {
-    joaat("INPUT_MOVE_LR"), joaat("INPUT_MOVE_UD"), joaat("INPUT_MOVE_UP_ONLY"), joaat("INPUT_MOVE_DOWN_ONLY"),
-    joaat("INPUT_MOVE_LEFT_ONLY"), joaat("INPUT_MOVE_RIGHT_ONLY"), joaat("INPUT_LOOK_LR"), joaat("INPUT_LOOK_UD"),
-    joaat("INPUT_LOOK_UP_ONLY"), joaat("INPUT_LOOK_DOWN_ONLY"), joaat("INPUT_LOOK_LEFT_ONLY"), joaat("INPUT_LOOK_RIGHT_ONLY"),
-    joaat("INPUT_LOOK_BEHIND"), joaat("INPUT_JUMP"), joaat("INPUT_SPRINT"), joaat("INPUT_DUCK"), joaat("INPUT_COVER"),
-    joaat("INPUT_ATTACK"), joaat("INPUT_ATTACK2"), joaat("INPUT_AIM"), joaat("INPUT_RELOAD"), joaat("INPUT_ENTER"),
-    joaat("INPUT_CONTEXT"), joaat("INPUT_CONTEXT_SECONDARY"), joaat("INPUT_MELEE_ATTACK"), joaat("INPUT_MELEE_BLOCK"),
-    joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_NEXT_WEAPON"), joaat("INPUT_PREV_WEAPON"),
-    joaat("INPUT_FRONTEND_PAUSE"), joaat("INPUT_FRONTEND_PAUSE_ALTERNATE"), joaat("INPUT_FRONTEND_ACCEPT"),
-    joaat("INPUT_FRONTEND_CANCEL"), joaat("INPUT_FRONTEND_UP"), joaat("INPUT_FRONTEND_DOWN"), joaat("INPUT_FRONTEND_LEFT"),
-    joaat("INPUT_FRONTEND_RIGHT"), joaat("INPUT_FRONTEND_LB"), joaat("INPUT_FRONTEND_RB"), joaat("INPUT_FRONTEND_SELECT"),
-    joaat("INPUT_FRONTEND_X"), joaat("INPUT_FRONTEND_Y"), joaat("INPUT_GAME_MENU_ACCEPT"), joaat("INPUT_GAME_MENU_CANCEL"),
-    joaat("INPUT_QUIT"), joaat("INPUT_PHONE"), joaat("INPUT_CELLPHONE_UP"), joaat("INPUT_CELLPHONE_DOWN"),
-    joaat("INPUT_CELLPHONE_SELECT"), joaat("INPUT_CELLPHONE_CANCEL"), joaat("INPUT_INTERACTION_MENU"),
-    joaat("INPUT_VEH_MOVE_LR"), joaat("INPUT_VEH_MOVE_UD"), joaat("INPUT_VEH_ACCELERATE"), joaat("INPUT_VEH_BRAKE"),
-    joaat("INPUT_VEH_HANDBRAKE"), joaat("INPUT_VEH_HORN"), joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_LOOK_LR"),
-    joaat("INPUT_VEH_LOOK_BEHIND"), joaat("INPUT_VEH_CIN_CAM"), joaat("INPUT_VEH_NEXT_RADIO"), joaat("INPUT_VEH_PREV_RADIO"),
-    joaat("INPUT_VEH_ATTACK"), joaat("INPUT_VEH_AIM"), joaat("INPUT_VEH_DUCK"), joaat("INPUT_VEH_HEADLIGHT"),
-    joaat("INPUT_VEH_ROOF"), joaat("INPUT_VEH_CAR_JUMP"), joaat("INPUT_VEH_FLY_THROTTLE_UP"), joaat("INPUT_VEH_FLY_YAW_LEFT"),
-    joaat("INPUT_VEH_FLY_YAW_RIGHT"), joaat("INPUT_NEXT_CAMERA"), joaat("INPUT_CINEMATIC_CAM"), joaat("INPUT_CHARACTER_WHEEL"),
-};
-
-void muteControlsFrame() {
-    for (int group = 0; group < 3; ++group)
-        for (uint32_t c : kMuteControls) vh::invoke<void>(N_DISABLE_CONTROL_ACTION, group, c, true);
-}
+// Mute Game Input While Open: keys are blocked by ViceHook while the menu is open; the pad side is padmute.cpp.
+void releaseInput() { padmute::restore(); }
 
 void tick(double now) {
-    const bool wantMute = ui::isOpen() && ui::settings.muteInput;
-    if (wantMute) muteControlsFrame();
-    if (wantMute && !g_muted) {
-        const int pl = game::player();
-        if (vh::invoke<bool>(N_IS_PLAYER_CONTROL_ON, pl)) {
-            vh::invoke<void>(N_SET_PLAYER_CONTROL, pl, false, 0);
-            g_muted = true;
-        }
-    } else if (!wantMute && g_muted) {
-        releaseInput();
-    }
+    padmute::set(ui::isOpen() && ui::settings.muteInput);
     if (!g_infiniteBoost || now < g_nextBoost) return;
     g_nextBoost = now + 0.25;
     Vehicle v = game::vehicle();
