@@ -144,7 +144,7 @@ void restore();      // the game's own functions back
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
-    bool neverWanted = false, noRagdoll = false, stamina = false;
+    bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
     float runSpeed = 1.0f;
     int wanted = 0;
 };

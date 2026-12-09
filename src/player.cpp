@@ -273,6 +273,47 @@ void reset() {
     applyOffs(before);
 }
 
+// ---- Focus (0.10.1): the meter behind slow motion while you aim is the player's special ability, slot 0. Unlimited Focus
+// is woxa99's (pull request #20); it goes through the game's named special-ability natives, as Gamen0ut's Infinite Focus
+// does (pull request #56: checked in game on 1.0.2.1, the bar stayed full through 45 s of Focus), not #20's unnamed
+// setter. Nothing is patched; a character whose Focus is off (locked by the story, or a ped without one) is left alone.
+namespace {
+constexpr int kFocusSlot = 0;
+constexpr float kFocusCharge = 100.f;  // the game caps each charge (about 7 at Focus level 1, where 13 is full)
+bool focusNatives() {
+    static const bool ok = game::nativeOk(0xA062B76B21937A68ull) && game::nativeOk(0x8C63A2329E25363Cull) &&
+                           game::nativeOk(0xCB46515410D66217ull);  // IS_SPECIAL_ABILITY_ENABLED, VI_CHARGE_..., VI_GET_..._AMOUNT
+    return ok;
+}
+bool focusOn(const Ped& p) { return focusNatives() && game::exists(p) && PLAYER::IS_SPECIAL_ABILITY_ENABLED(p, kFocusSlot); }
+float focusAmount(const Ped& p) { return PLAYER::VI_GET_PLAYER_SPECIAL_ABILITY_AMOUNT(p, kFocusSlot); }
+// Full: charged until a charge adds nothing (each one is capped, and a higher Focus level holds more).
+bool refillFocus() {
+    const Ped p = game::me();
+    if (!focusOn(p)) return false;
+    float was = focusAmount(p);
+    for (int i = 0; i < 12; ++i) {
+        PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, kFocusSlot, kFocusCharge, TRUE, FALSE);
+        const float now = focusAmount(p);
+        if (now <= was + 0.01f) break;
+        was = now;
+    }
+    return true;
+}
+std::string focusText() {
+    static double s_next = 0;
+    static std::string s_text;
+    const double t = util::now();
+    if (t < s_next) return s_text;
+    s_next = t + 0.5;
+    const Ped p = game::me();
+    if (!focusNatives() || !game::exists(p)) return s_text = "";
+    if (!PLAYER::IS_SPECIAL_ABILITY_ENABLED(p, kFocusSlot)) return s_text = i18n::tr("off");
+    return s_text = util::fmt("%.1f", focusAmount(p));
+}
+double g_nextFocus = 0;
+}  // namespace
+
 int buildMenu() {
     int id = ui::create("Player", "player");
     // Each toggle remembers the state before the change so applyOffs() can undo exactly that.
@@ -301,6 +342,14 @@ int buildMenu() {
     noclip::toggleRow(ui::get(id));
     ui::get(id)
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
+        .toggle("Unlimited Focus", &S.focus, "The Focus meter (the bar behind slow motion while you aim) never runs out: it's topped "
+                "up four times a second, so slow motion lasts as long as you aim. For whoever you control, while their Focus is on "
+                "(the story unlocks it).")
+        .action("Refill Focus", "Fills the Focus meter now. Value: the meter as the game counts it (13 is full at Focus level 1; "
+                "off: this character's Focus is off).", [] {
+            util::notify(refillFocus() ? "Focus refilled" : "No Focus to refill: this character's Focus is off");
+        })
+        .val(focusText)
         .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
         .real("Run Speed", &S.runSpeed, 1.0f, 5.0f, 0.25f, "%.2fx", "How fast you walk, run and sprint on foot, up to 5x (2x is a fast sprint, 5x keeps up with traffic). You're pushed along the way you're moving while you're on the ground; a jump keeps your speed but never adds to it.",
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
@@ -340,6 +389,10 @@ void tick(double now) {
         }
         holdUp(p);  // every frame: see holdUp
         recoverStuckFall(p, now);
+    }
+    if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
+        g_nextFocus = now + 0.25;
+        if (focusOn(p)) PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, kFocusSlot, kFocusCharge, TRUE, FALSE);
     }
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
