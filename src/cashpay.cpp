@@ -92,11 +92,6 @@ bool pay(const Kind& k, uint32_t entryHash, int64_t amount) {
 }  // namespace
 
 bool supported() { return ready(); }
-// Test: the same payments with a negative amount (does the game take money away this way?).
-bool negativeTest(bool bank, int64_t amount) {
-    if (amount <= 0 || amount > kChunk || !ready()) return false;
-    return submit(bank ? kBuckMe : kPocket, kBankEntry, -amount);
-}
 bool buckMe(int64_t amount) { return pay(kBuckMe, kBankEntry, amount); }
 bool pocket(int64_t amount) { return pay(kPocket, kBankEntry, amount); }
 }  // namespace cashpay

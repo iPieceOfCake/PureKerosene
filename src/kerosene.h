@@ -156,7 +156,6 @@ void reset();
 namespace cashpay {
 bool supported();
 bool buckMe(int64_t amount);      // amount > 0; larger than $16,000,000 goes as several payments
-bool negativeTest(bool bank, int64_t amount);  // test: sends -amount
 bool pocket(int64_t amount);      // pocket cash, the game's "give this character cash" (0333C930's payment)
 }
 namespace wallet {

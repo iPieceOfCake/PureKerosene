@@ -53,3 +53,10 @@ updating on the spot, and for BuckMe the "unknown person sent you money" notice.
   old at +0x88, item def at +0x60) and call that with our delta instead of editing the quantity directly.
 - Spawn a real cash pickup next to the player (CREATE_PICKUP 0xC22A05A7045F73AF; type hash and value unknown).
 - Which natives Menyoo-like tools call (research/cash/NOTES.md lists the transaction natives 6798EC4C..., EA985A67..., etc.).
+
+## Removing money (open)
+- A negative amount in these payments is clamped: -1000 gave +$1 to both pocket cash and BuckMe (20:22). So payments only add.
+- BC9403C8 is the generic "give items to a ped" definition: 0333E6F0 fills +18 (item kind; E9458527 = cash) and the entry
+  hash from data. Its neighbours 0333BDE0 / 0333CAE0 / 0333D960 also only give.
+- Taking money goes through purchase-style transactions (change logged "bank -3", definition 05A6C39D, handler 03325690,
+  class IsA 0C35DA6E), which carry the item being bought. Not reproduced; Remove / Set lower / Zero Out stay direct edits.
