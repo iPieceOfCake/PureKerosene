@@ -19,4 +19,6 @@ void rect(float x, float y, float w, float h, uint32_t rgba);
 void text(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
 void image(int texture, float x, float y, float w, float h, float opacity);
 void noteTexture(int id, const std::string& utf8Path);  // ViceHook's texture id -> the file, so the renderer can load it too
+bool setFont(const std::string& ttfPath);    // the menu font (in-game renderer), re-baked on the next frame
+float emWidth(const std::string& utf8);       // a line's width in em in that font (-1: no font loaded)
 }

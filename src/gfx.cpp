@@ -11,13 +11,21 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <set>
+#include <fstream>
+#include <memory>
 #include <mutex>
 #include <vector>
 #include "MinHook.h"
 #include "imgui.h"
 #include "imgui_impl_dx12.h"
+#include "imgui_internal.h"  // ImTextCharFromUtf8
 #include "kerosene.h"
 #include "gfx.h"
+// a private copy of stb_truetype (ImGui's is static to imgui_draw.cpp): measures text on the menu's thread
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "imstb_truetype.h"
 
 namespace gfx {
 namespace {
@@ -36,6 +44,42 @@ std::mutex g_frameMx;
 std::vector<Cmd> g_ready;
 std::atomic<double> g_readyAt{0};
 std::atomic<bool> g_active{false}, g_drawing{false};
+
+// ---- the menu font: one TTF, read for measuring (menu thread) and baked by ImGui (render thread) ----
+// Sizes follow ViceHook's drawText: `size` is the em height as a fraction of the window; the text box top is the
+// baseline minus the font's ascender (Segoe UI: 1.079 em). Text is placed so its capitals are centred where they would
+// be in Segoe UI, whatever font is picked.
+struct FontInfo {
+    std::string path;
+    std::vector<unsigned char> data;
+    stbtt_fontinfo info{};
+    float upm = 2048, asc = 2210, desc = -514, cap = 1434;  // font units
+    std::map<int, float> adv;  // codepoint -> advance, em (cache)
+    std::mutex advMx;
+};
+std::mutex g_fontMx;
+std::shared_ptr<FontInfo> g_font;  // current
+std::atomic<int> g_fontGen{0};      // bumped on a change: the render thread re-bakes
+
+std::shared_ptr<FontInfo> loadFont(const std::string& path) {
+    std::ifstream f(util::toWide(path).c_str(), std::ios::binary);
+    if (!f) return nullptr;
+    auto fi = std::make_shared<FontInfo>();
+    fi->path = path;
+    fi->data.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    if (fi->data.size() < 64 || !stbtt_InitFont(&fi->info, fi->data.data(), stbtt_GetFontOffsetForIndex(fi->data.data(), 0))) return nullptr;
+    int a = 0, d = 0, g = 0;
+    stbtt_GetFontVMetrics(&fi->info, &a, &d, &g);
+    fi->asc = float(a);
+    fi->desc = float(d);
+    stbtt_uint8* u = fi->data.data();
+    const stbtt_uint32 head = stbtt__find_table(u, fi->info.fontstart, "head");
+    if (head) fi->upm = float(ttUSHORT(u + head + 18));
+    const stbtt_uint32 os2 = stbtt__find_table(u, fi->info.fontstart, "OS/2");
+    fi->cap = fi->upm * 0.70f;
+    if (os2 && ttUSHORT(u + os2) >= 2) fi->cap = float(ttSHORT(u + os2 + 88));
+    return fi;
+}
 
 std::mutex g_texMx;
 std::map<int, std::string> g_texPaths;  // ViceHook texture id -> file
@@ -87,8 +131,11 @@ DXGI_FORMAT g_fmt = DXGI_FORMAT_R8G8B8A8_UNORM;
 UINT g_w = 0, g_h = 0;
 bool g_ready0 = false, g_failed = false;
 IDXGISwapChain* g_chain = nullptr;
-ImFont* g_fonts[3] = {};
-float g_fontPx[3] = {};
+std::map<int, ImFont*> g_baked;  // em height in pixels -> font baked at exactly that size
+std::set<int> g_wanted;           // sizes the menu has asked for
+bool g_rebake = true;
+int g_bakedGen = -1;
+std::shared_ptr<FontInfo> g_bakedFont;
 std::vector<Cmd> g_draw;
 
 struct Tex { ID3D12Resource* res = nullptr; UINT slot = 0; int w = 0, h = 0; bool tried = false; };
@@ -164,23 +211,7 @@ bool init(IDXGISwapChain* sc) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
-    // three sizes of the menu font, so text is scaled down from the nearest one (never far up)
-    const float H = float(g_h);
-    const float sizes[3] = {0.020f * H, 0.032f * H, 0.052f * H};
-    ImFontConfig cfg;
-    cfg.OversampleH = 2;
-    cfg.OversampleV = 2;
-    const char* face = "C:\\Windows\\Fonts\\segoeui.ttf";
-    const bool haveFace = GetFileAttributesA(face) != INVALID_FILE_ATTRIBUTES;
-    for (int i = 0; i < 3; ++i) {
-        g_fontPx[i] = sizes[i];
-        g_fonts[i] = haveFace ? io.Fonts->AddFontFromFileTTF(face, sizes[i], &cfg, io.Fonts->GetGlyphRangesDefault()) : nullptr;
-        if (!g_fonts[i]) {
-            ImFontConfig c2;
-            c2.SizePixels = sizes[i];
-            g_fonts[i] = io.Fonts->AddFontDefault(&c2);
-        }
-    }
+    io.Fonts->AddFontDefault();  // replaced by the menu font on the first frame (bake())
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = g_srvHeap->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = g_srvHeap->GetGPUDescriptorHandleForHeapStart();
     if (!ImGui_ImplDX12_Init(g_dev, int(g_frames.size()), g_fmt, g_srvHeap, cpu, gpu)) return false;
@@ -304,11 +335,57 @@ bool loadTexture(int id, Tex& t, ID3D12CommandQueue* q) {
 
 ImU32 col(uint32_t rgba) { return IM_COL32(rgba >> 24, (rgba >> 16) & 0xFF, (rgba >> 8) & 0xFF, rgba & 0xFF); }
 
-ImFont* fontFor(float px, float* scaleOut) {
-    int i = 0;
-    while (i < 2 && g_fontPx[i] < px * 0.98f) ++i;
-    *scaleOut = px;
-    return g_fonts[i];
+// Re-bakes the atlas with every size asked for, at exactly that size (scaling one size to another made row labels and
+// values look like different fonts). The GPU must be done with the old atlas first.
+void bake() {
+    std::shared_ptr<FontInfo> fi;
+    {
+        std::lock_guard<std::mutex> lk(g_fontMx);
+        if (!g_font) g_font = loadFont("C:\\Windows\\Fonts\\segoeuisb.ttf");  // no font picked yet: ViceHook's look
+        fi = g_font;
+    }
+    g_bakedFont = fi;
+    g_bakedGen = g_fontGen.load();
+    for (Frame& f : g_frames) waitFence(f.fence);
+    ImGui_ImplDX12_InvalidateDeviceObjects();  // NewFrame makes them again, with the new atlas
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    g_baked.clear();
+    if (g_wanted.size() > 24) g_wanted.clear();  // a runaway set of sizes: start over from what is drawn next
+    for (int em : g_wanted) {
+        ImFont* font = nullptr;
+        if (fi) {
+            ImFontConfig cfg;
+            cfg.OversampleH = 2;
+            cfg.OversampleV = 1;
+            cfg.PixelSnapH = false;
+            // ImGui sizes a font by ascender - descender; ViceHook's size is the em
+            const float px = float(em) * (fi->asc - fi->desc) / fi->upm;
+            font = io.Fonts->AddFontFromFileTTF(fi->path.c_str(), px, &cfg, io.Fonts->GetGlyphRangesDefault());
+        }
+        if (!font) {
+            ImFontConfig c2;
+            c2.SizePixels = float(em);
+            font = io.Fonts->AddFontDefault(&c2);
+        }
+        g_baked[em] = font;
+    }
+    if (g_baked.empty()) io.Fonts->AddFontDefault();
+    g_rebake = false;
+    util::log("gfx: menu font %s baked at %zu sizes", fi ? fi->path.c_str() : "(ImGui default)", g_baked.size());
+}
+
+// The font baked at this em height; a size not baked yet is asked for (baked before the next frame) and drawn with the
+// nearest one meanwhile.
+ImFont* fontFor(int em) {
+    auto it = g_baked.find(em);
+    if (it != g_baked.end()) return it->second;
+    if (g_wanted.insert(em).second) g_rebake = true;
+    if (g_baked.empty()) return nullptr;
+    auto best = g_baked.begin();
+    for (auto i = g_baked.begin(); i != g_baked.end(); ++i)
+        if (std::abs(i->first - em) < std::abs(best->first - em)) best = i;
+    return best->second;
 }
 
 void drawFrame(ID3D12CommandQueue* q) {
@@ -318,14 +395,22 @@ void drawFrame(ID3D12CommandQueue* q) {
         if (c.kind == 0) {
             dl->AddRectFilled(ImVec2(c.x * W, c.y * H), ImVec2((c.x + c.w) * W, (c.y + c.h) * H), col(c.rgba));
         } else if (c.kind == 1) {
-            float px = 0;
-            ImFont* f = fontFor(c.size * H, &px);
+            const float emPx = c.size * H;
+            const int em = std::max(4, int(emPx + 0.5f));
+            ImFont* f = fontFor(em);
+            if (!f) continue;
+            const float px = emPx * (g_bakedFont ? (g_bakedFont->asc - g_bakedFont->desc) / g_bakedFont->upm : 1.f);
             float x = c.x * W;
             if (c.align) {
                 const float tw = f->CalcTextSizeA(px, FLT_MAX, 0.f, c.s.c_str()).x;
                 x -= c.align == 1 ? tw * 0.5f : tw;
             }
-            dl->AddText(f, px, ImVec2(x, c.y * H), col(c.rgba), c.s.c_str());
+            // Kerosene places text for Segoe UI (capitals centred 0.74 em below the box top, baseline at 1.079 em); keep
+            // the capitals of the picked font centred on the same line
+            float baseline = c.y * H + 1.079f * emPx;
+            if (g_bakedFont) baseline = c.y * H + (0.74f + 0.5f * g_bakedFont->cap / g_bakedFont->upm) * emPx;
+            const float ascPx = g_bakedFont ? emPx * g_bakedFont->asc / g_bakedFont->upm : f->Ascent * px / f->FontSize;
+            dl->AddText(f, px, ImVec2(x, baseline - ascPx), col(c.rgba), c.s.c_str());
         } else {
             Tex& t = g_tex[c.tex];
             if (!t.res && !t.tried) loadTexture(c.tex, t, q);
@@ -376,6 +461,7 @@ void render(IDXGISwapChain* sc) {
     if (idx >= g_frames.size() || !g_frames[idx].buf) return;
     Frame& f = g_frames[idx];
 
+    if (g_rebake || g_bakedGen != g_fontGen.load()) bake();
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(g_w), float(g_h));
     io.DeltaTime = 1.f / 60.f;
@@ -560,6 +646,45 @@ void text(const char* utf8, float x, float y, float size, uint32_t rgba, int ali
 void image(int texture, float x, float y, float w, float h, float opacity) {
     if (tl_in && texture >= 0 && opacity > 0) tl_build.push_back({2, 0, texture, x, y, w, h, opacity, 0xFFFFFFFF, std::string()});
 }
+bool setFont(const std::string& path) {
+    auto fi = loadFont(path);
+    if (!fi) { util::log("gfx: font %s could not be read", path.c_str()); return false; }
+    {
+        std::lock_guard<std::mutex> lk(g_fontMx);
+        g_font = fi;
+    }
+    g_fontGen++;
+    return true;
+}
+
+// Width of a line of text in em, from the font's own advances (what the renderer will draw).
+float emWidth(const std::string& utf8) {
+    std::shared_ptr<FontInfo> fi;
+    {
+        std::lock_guard<std::mutex> lk(g_fontMx);
+        fi = g_font;
+    }
+    if (!fi) return -1.f;
+    float w = 0.f;
+    const char* p = utf8.c_str();
+    const char* e = p + utf8.size();
+    std::lock_guard<std::mutex> lk(fi->advMx);
+    while (p < e) {
+        unsigned int c = 0;
+        const int n = ImTextCharFromUtf8(&c, p, e);
+        if (n <= 0) break;
+        p += n;
+        auto it = fi->adv.find(int(c));
+        if (it == fi->adv.end()) {
+            int a = 0, l = 0;
+            stbtt_GetCodepointHMetrics(&fi->info, int(c), &a, &l);
+            it = fi->adv.emplace(int(c), float(a) / fi->upm).first;
+        }
+        w += it->second;
+    }
+    return w;
+}
+
 void noteTexture(int id, const std::string& path) {
     if (id < 0) return;
     std::lock_guard<std::mutex> lk(g_texMx);

@@ -61,7 +61,8 @@ void draw() {
         const double age = now - t.born;
         const float fade = float(std::max(0.0, std::min(1.0, std::min(age / 0.15, (life - age) / 0.35))));
         if (fade <= 0.f) continue;
-        const float w = units(t.text) * em * 0.58f + padX * 2.f + stripe;
+        const float measured = gfx::drawing() ? gfx::emWidth(t.text) : -1.f;  // the in-game renderer measures the real text
+        const float w = (measured >= 0.f ? measured : units(t.text) * 0.58f) * em + padX * 2.f + stripe;
         const auto fa = [&](uint32_t c) { return (c & 0xFFFFFF00u) | uint32_t(float(c & 0xFFu) * fade + 0.5f); };
         drawRect(s.toastX, y, w, h, fa(bg));
         drawRect(s.toastX, y, stripe, h, fa(bar));

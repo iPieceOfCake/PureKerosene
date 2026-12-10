@@ -261,6 +261,54 @@ void watchTheme() {  // drawMenu only
 }
 }  // namespace
 
+// ---- the in-game renderer's font ----
+namespace {
+struct FontChoice { const char* name; const wchar_t* file; };
+const FontChoice kFonts[] = {
+    {"Segoe UI Semibold", L"segoeuisb.ttf"},  // what ViceHook's overlay looks like
+    {"Segoe UI", L"segoeui.ttf"},
+    {"Segoe UI Bold", L"segoeuib.ttf"},
+    {"Bahnschrift", L"bahnschrift.ttf"},
+    {"Arial", L"arial.ttf"},
+    {"Calibri", L"calibri.ttf"},
+    {"Verdana", L"verdana.ttf"},
+    {"Tahoma", L"tahoma.ttf"},
+    {"Consolas", L"consola.ttf"},
+};
+std::wstring windowsFonts() {
+    wchar_t w[MAX_PATH] = L"C:\\Windows";
+    GetWindowsDirectoryW(w, MAX_PATH);
+    return std::wstring(w) + L"\\Fonts\\";
+}
+std::wstring fontPath(const std::string& name) {
+    for (const FontChoice& f : kFonts)
+        if (name == f.name) return windowsFonts() + f.file;
+    return util::dataDir() + L"fonts\\" + util::toWide(name);  // a file from Kerosene\fonts
+}
+}  // namespace
+
+std::vector<std::string> fontNames() {
+    std::vector<std::string> out;
+    for (const FontChoice& f : kFonts)
+        if (util::fileExists(windowsFonts() + f.file)) out.push_back(f.name);
+    for (const wchar_t* pat : {L"*.ttf", L"*.otf"}) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((util::dataDir() + L"fonts\\" + pat).c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do out.push_back(util::toUtf8(fd.cFileName));
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (out.empty()) out.push_back(kFonts[0].name);
+    return out;
+}
+
+void applyFont() {
+    if (!gfx::active()) return;
+    if (!gfx::setFont(util::toUtf8(fontPath(settings.font))) && settings.font != kFonts[0].name)
+        gfx::setFont(util::toUtf8(windowsFonts() + kFonts[0].file));
+}
+
 std::vector<std::string> themeNames() {
     std::vector<std::string> v(kAccentNames, kAccentNames + kAccentCount);
     for (const CustomTheme& t : g_custom) v.push_back(t.name);
@@ -919,10 +967,18 @@ void rect(float x, float y, float w, float h, uint32_t c) {
     drawRect(x0, y0, x1 - x0, y1 - y0, c);
 }
 
+float textScale() { return float(std::max(70, std::min(150, settings.textScale))) / 100.f; }
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
     if ((c & 0xFFu) == 0 || s.empty()) return;
-    drawText(s.c_str(), x, cy - size * (th::CapCentre - settings.textNudge), size, c, align);
+    size *= textScale();
+    const float y = cy - size * (th::CapCentre - settings.textNudge);
+    if (settings.textShadow) {
+        // a soft drop shadow, as strong as the text is opaque
+        const uint32_t a = ((c & 0xFFu) * (th::Shadow & 0xFFu)) / 255u;
+        if (a) drawText(s.c_str(), x + 1.5f / g_winW, y + 1.5f / g_winH, size, (th::Shadow & 0xFFFFFF00u) | a, align);
+    }
+    drawText(s.c_str(), x, y, size, c, align);
 }
 
 namespace {
@@ -980,18 +1036,26 @@ float utf8Units(const std::string& s) {
     }
     return units;
 }
-float estW(const std::string& s, float size) { return utf8Units(s) * size * th::CharW * (g_winH / g_winW); }
+// Text width in screen units. In the in-game renderer it is measured from the font itself; ViceHook's overlay has no
+// measuring call, so there it is estimated from Segoe UI Semibold's average letter.
+float estW(const std::string& s, float size) {
+    size *= textScale();
+    if (gfx::drawing()) {
+        const float em = gfx::emWidth(s);
+        if (em >= 0.f) return em * size * (g_winH / g_winW);
+    }
+    return utf8Units(s) * size * th::CharW * (g_winH / g_winW);
+}
 std::string fit(const std::string& s, float maxW, float size) {
     if (estW(s, size) <= maxW) return s;
-    const float unit = size * th::CharW * (g_winH / g_winW);
-    const float room = std::max(0.f, maxW - unit * 3.f);
+    const float room = std::max(0.f, maxW - estW("...", size));
     float used = 0.f;
     size_t end = 0;
     while (end < s.size()) {
         const unsigned char c = static_cast<unsigned char>(s[end]);
         const size_t n = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
         const std::string one = s.substr(end, std::min(n, s.size() - end));
-        const float w = unit * utf8Units(one);
+        const float w = estW(one, size);
         if (used + w > room) break;
         used += w;
         end += n;
@@ -1287,11 +1351,12 @@ float fraction(const Item& it) {
     return 0.f;
 }
 
-void badge(const char* txt, float right, float cy, uint32_t col) {
-    float w = estW(txt, th::TextSmall) + PX(10), h = PY(16);
+float badge(const char* txt, float right, float cy, uint32_t col) {
+    float w = estW(txt, th::TextSmall) + PX(12), h = std::max(PY(16), th::TextSmall * textScale() * 1.15f);
     rect(right - w, cy - h * 0.5f, w, h, WithA(col, 0x30));
     rect(right - w, cy - h * 0.5f, PX(2), h, col);
     text(txt, right - w * 0.5f + PX(1), cy, th::TextSmall - 0.001f, col, 1);
+    return w;
 }
 
 // Draws the right side of a row; returns where the label must end.
@@ -1363,10 +1428,9 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         break;
     }
     }
-    if (it.badge == Badge::Exp) {
+    if (it.badge == Badge::Exp && settings.showExp) {
         const std::string exp = i18n::tr("EXP");
-        badge(exp.c_str(), end, cy, th::Exp);
-        end -= PX(44);
+        end -= badge(exp.c_str(), end, cy, th::Exp) + PX(8);
     }
     return end;
 }

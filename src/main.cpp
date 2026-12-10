@@ -64,6 +64,7 @@ void uiMain() {
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     srand(GetTickCount());
     settingsm::load();
+    ui::applyFont();  // the in-game renderer's font (when it is on)
     speedometer::load();
     visuals::load();
     models::load();

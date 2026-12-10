@@ -93,6 +93,10 @@ void load() {
     s.muteInput = ini.geti("mute_input", s.muteInput) != 0;
     s.pauseMenu = ini.geti("pause_menu", s.pauseMenu) != 0;
     s.dx12Menu = ini.geti("dx12_menu", s.dx12Menu) != 0;
+    s.font = util::trim(ini.get("menu_font", s.font));
+    s.textScale = std::max(70, std::min(150, ini.geti("text_scale", s.textScale)));
+    s.showExp = ini.geti("show_exp", s.showExp) != 0;
+    s.textShadow = ini.geti("text_shadow", s.textShadow) != 0;
     {
         const std::string bk = util::lower(util::trim(ini.get("bind_key", "delete")));
         const int vk = ui::keyFromName(bk);
@@ -130,6 +134,10 @@ void save() {
     ini.seti("mute_input", s.muteInput);
     ini.seti("pause_menu", s.pauseMenu);
     ini.seti("dx12_menu", s.dx12Menu);
+    ini.set("menu_font", s.font);
+    ini.seti("text_scale", s.textScale);
+    ini.seti("show_exp", s.showExp);
+    ini.seti("text_shadow", s.textShadow);
     ini.set("bind_key", ui::keyName(s.bindKey));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
@@ -144,6 +152,7 @@ int buildMenu() {
     int about = ui::create("About", "about");
     int keysM = ui::create("Hotkeys", "hotkeys");
     int notifM = ui::create("Notifications", "notifications");
+    int textM = ui::create("Text & Font", "text_font");
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
     g_languageChoice = s.language == "zh-CN" ? 1 : 0;
@@ -188,6 +197,7 @@ int buildMenu() {
                     save();
                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
                 })
+        .link("Text & Font", textM, "Font, text size, text shadow and the EXP badges.")
         .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
@@ -397,6 +407,39 @@ int buildMenu() {
         .info("Addons", "The addon API, other plugins' pages under Addons: NaVAWU (github.com/NaVAWU), pull request #30.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
+    // ---- Text & Font ----
+    static int s_fontChoice = 0;
+    ui::get(textM).rebuild = [](ui::Menu& m) {
+        ui::Settings& st = ui::settings;
+        static std::vector<std::string> names;
+        names = ui::fontNames();
+        s_fontChoice = 0;
+        for (size_t i = 0; i < names.size(); ++i)
+            if (names[i] == st.font) s_fontChoice = int(i);
+        m.list("Font", &s_fontChoice, names,
+               "The menu's font when Draw Menu Inside The Game is on (ViceHook's overlay always draws Segoe UI). "
+               "Segoe UI Semibold looks like the overlay. Add your own: put a .ttf or .otf file in Kerosene\\fonts.",
+               [] {
+                   if (s_fontChoice >= 0 && s_fontChoice < int(names.size())) ui::settings.font = names[size_t(s_fontChoice)];
+                   save();
+                   ui::applyFont();
+                   if (!gfx::active()) util::notify("The font is used when Draw Menu Inside The Game is on");
+               });
+        m.integer("Text Size", &st.textScale, 70, 150, 5, "%d%%",
+                  "Every text in the menu, as a percentage of the theme's size. Rows keep their height. Notifications have their own size (Notifications).", [] { save(); });
+        m.toggle("Text Shadow", &st.textShadow, "A soft shadow under all menu text: easier to read over bright scenes.", [] { save(); });
+        m.toggle("Show EXP Badges", &st.showExp,
+                 "The EXP tags on experimental options. Off hides the tags only: those options still work (or stay locked) as before.",
+                 [] { save(); });
+        m.real("Text Vertical Nudge", &st.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f",
+               "Raise or lower text inside its rows if it sits off-centre on your setup.", [] { save(); });
+        m.toggle("Draw Menu Inside The Game (EXP)", &st.dx12Menu,
+                 "The same setting as on Menu Settings: the in-game renderer, needed for the font choice. Takes effect after a restart.",
+                 [] {
+                     save();
+                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
+                 });
+    };
     return id;
 }
 

@@ -252,6 +252,11 @@ struct Settings {
     bool muteInput = false;
     bool pauseMenu = false;  // EXP: the menu on the game's pause screen (pausemenu.cpp)
     bool dx12Menu = false;   // EXP: the menu drawn inside the game's DX12 frame (gfx.cpp), read at startup
+    // Text & Font (Menu Settings > Text & Font)
+    std::string font = "Segoe UI Semibold";  // the in-game renderer's font (ViceHook's overlay always uses its own)
+    int textScale = 100;     // % of every text size
+    bool showExp = true;     // the EXP badges on experimental rows
+    bool textShadow = false; // a soft shadow under all menu text
     int bindKey = 0x2E;         // VK_DELETE: on a highlighted action row it starts "bind a key to this"
 };
 extern Settings settings;
@@ -283,6 +288,8 @@ bool capturingKey();
 // Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
 // Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
 std::vector<std::string> themeNames();
+std::vector<std::string> fontNames();   // built-in Windows fonts, then any .ttf / .otf in Kerosene\fonts
+void applyFont();                       // hands settings.font to the in-game renderer
 int themeCount();
 std::string themeFile(int idx);           // "" for a built-in theme
 int themeByFile(const std::string& file); // -1 if that file isn't there
