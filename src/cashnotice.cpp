@@ -127,8 +127,10 @@ bool post(int64_t bank, int64_t cash) {
     if (!g_installed || !g_have || (bank <= 0 && cash <= 0)) return false;
     __try {
         const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
-        reinterpret_cast<PostFn>(base + 0x03326090)(g_type, bank > 0 ? bank : 0, bank > 0 ? 0 : cash, g_id, g_flag, g_mask);
-        util::log("cash notice: posted type %08X bank %lld cash %lld", g_type, (long long)bank, (long long)cash);
+        // a real pickup puts the amount in the first field (a $12 pickup logged "bank 12, cash 0"), whichever account gets it
+        const int64_t amount = bank > 0 ? bank : cash;
+        reinterpret_cast<PostFn>(base + 0x03326090)(g_type, amount, 0, g_id, g_flag, g_mask);
+        util::log("cash notice: posted type %08X amount %lld mask %X", g_type, (long long)amount, g_mask);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         util::log("cash notice: the game's call faulted, notice off");
