@@ -152,17 +152,11 @@ void reset();
 }  // namespace player
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
-namespace cashnotice {
-extern bool g_enabled;
-extern int g_variant;
-void set(bool on);              // installs / removes the hook on the game's wallet-change function (off by default)
-bool installed();
-bool armed();                   // a real change has been seen, so the game's own notice can be replayed
-bool post(int64_t bank, int64_t cash);
-extern int g_payFlags, g_payTarget;
-bool gamePayment(int64_t amount);
-bool haveTemplate();
-bool replayPayment(int64_t amount);  // test: replays the last real BuckMe payment (amount 0: unchanged)  // test: the game's own BuckMe payment transaction  // the game's notice for a gain: sound, +$ flash, counter
+// BuckMe payments made by the game itself (cashpay.cpp, build 1.0.2.1): notice, instant HUD, "Unknown" in the BuckMe app.
+namespace cashpay {
+bool supported();
+bool buckMe(int64_t amount);      // amount > 0; larger than $16,000,000 goes as several payments
+bool pocketTest(int64_t amount);  // test: the same payment aimed at the pocket cash item
 }
 namespace wallet {
 enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };
@@ -172,7 +166,6 @@ constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
-void probeNotice();  // diagnostic, read-only: logs what the game's cash-notice code would see on the player entity
 Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);  // diagnostic: every cash stack of the currency container with this name hash (Invalid: no such container)
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter

@@ -420,28 +420,4 @@ Result set(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 #endif
 
 
-// Diagnostic (read-only): does the player's entity look like the object the game's cash notice code expects?
-// The game's wallet commit (RVA B7C840) reads [obj+0x28]'s vtable+0x68 -> +0x10 (a type hash), +0x118, +0x16c and
-// asks vtable+0x90 whether it is of type 97039A97.
-void probeNotice() {
-    if (!check()) { util::log("wallet: notice probe: wallet is off (%s)", g_why.c_str()); return; }
-    uint64_t ped = 0;
-    if (!guardedPed(&ped)) { util::log("wallet: notice probe: no ped"); return; }
-    __try {
-        const uint64_t vt = *reinterpret_cast<const uint64_t*>(ped);
-        util::log("wallet: notice probe: ped %llX vtable game+%llX", (unsigned long long)ped, (unsigned long long)(vt - g_base));
-        const uint64_t f68 = *reinterpret_cast<const uint64_t*>(vt + 0x68), f90 = *reinterpret_cast<const uint64_t*>(vt + 0x90);
-        util::log("wallet: notice probe: vt+0x68 = game+%llX, vt+0x90 = game+%llX", (unsigned long long)(f68 - g_base), (unsigned long long)(f90 - g_base));
-        const uint64_t r = reinterpret_cast<uint64_t(__fastcall*)(uint64_t)>(f68)(ped);
-        uint32_t h = 0;
-        if (r && peek(r + 0x10, &h, 4)) util::log("wallet: notice probe: vt+0x68 returned %llX, [+0x10] = %08X", (unsigned long long)r, h);
-        else util::log("wallet: notice probe: vt+0x68 returned %llX", (unsigned long long)r);
-        const bool is97 = reinterpret_cast<uint8_t(__fastcall*)(uint64_t, uint32_t)>(f90)(ped, 0x97039A97u) != 0;
-        uint32_t a = 0, b = 0;
-        peek(ped + 0x118, &a, 4); peek(ped + 0x16C, &b, 4);
-        util::log("wallet: notice probe: isType(97039A97) = %d, [+0x118] = %08X, [+0x16C] = %08X", is97 ? 1 : 0, a, b);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        util::log("wallet: notice probe: faulted");
-    }
-}
 }  // namespace wallet

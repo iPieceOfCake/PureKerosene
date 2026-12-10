@@ -66,17 +66,10 @@ int64_t current(Account a) {
     return a == Pocket ? b.pocket : a == Checking ? b.checking : b.stash;
 }
 
-void announce(Account a, int64_t before, int64_t after) {
-    if (!cashnotice::g_enabled || after <= before) return;
-    if (a == Pocket) cashnotice::post(0, after - before);
-    else if (a == Checking) cashnotice::post(after - before, 0);
-}
-
 void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
     if (r == wallet::Result::Ok) {
         util::notify("%s: %s %s -> %s", kAccountName[a], what, money(before).c_str(), money(after).c_str());
-        announce(a, before, after);
-        if (a == Pocket && !cashnotice::armed()) util::notify("The game's cash display catches up after your next purchase or shop visit");
+        if (a == Pocket) util::notify("The game's cash display catches up after your next purchase or shop visit");
     } else if (r == wallet::Result::AtLimit) {
         util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str());
     } else {
@@ -85,7 +78,21 @@ void report(Account a, wallet::Result r, int64_t before, int64_t after, const ch
     balances(true);
 }
 
+// BuckMe gains go through the game's own payment: the notice, the HUD and an "Unknown" entry in the BuckMe app.
+bool payBuckMe(int64_t amount) {
+    if (!cashpay::supported()) return false;
+    const int64_t now = current(Checking);
+    const int64_t room = std::max<int64_t>(0, wallet::kBuckMeCap - now);
+    if (room <= 0) { util::notify("BuckMe Checking is already full (%s)", money(wallet::kBuckMeCap).c_str()); return true; }
+    const int64_t pay = std::min(amount, room);
+    if (!cashpay::buckMe(pay)) return false;
+    util::notify("BuckMe Checking: payment of %s sent", money(pay).c_str());
+    if (pay < amount) util::notify("BuckMe Checking holds at most %s here", money(wallet::kBuckMeCap).c_str());
+    return true;
+}
+
 void addTo(Account a, int64_t amount) {
+    if (a == Checking && payBuckMe(amount)) return;
     int64_t before = 0, after = 0;
     const wallet::Result r = wallet::add(amount, &before, &after, kBucket[a]);
     report(a, r, before, after, "added");
@@ -101,6 +108,10 @@ void removeFrom(Account a, int64_t amount) {
 }
 
 void setTo(Account a, int64_t value) {
+    if (a == Checking) {
+        const int64_t target = std::max<int64_t>(0, std::min(value, cap(a))), now = current(a);
+        if (target > now && payBuckMe(target - now)) return;  // raising it: pay the difference
+    }
     int64_t before = 0, after = 0;
     report(a, wallet::set(std::max<int64_t>(0, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
 }
@@ -155,8 +166,8 @@ void section(ui::Menu& m, const char* title) {
 void build(ui::Menu& m) {
     std::string why;
     const bool ok = wallet::supported(&why);
-    const std::string note = ok ? " Works through the game's inventory code on game build 1.0.2.1 only. The game's own cash display "
-                                  "catches up after your next purchase or shop visit."
+    const std::string note = ok ? " Works through the game's inventory code on game build 1.0.2.1 only. BuckMe additions arrive as a "
+                                  "payment from Unknown, shown at once; pocket cash shows after your next purchase or shop visit."
                                 : " Not available: " + why + ".";
     section(m, "LIVE STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); }).exp();
@@ -167,28 +178,13 @@ void build(ui::Menu& m) {
     }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
     m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
-    m.toggle("Game Cash Notice (EXP)", &cashnotice::g_enabled, "Add plays the game's own cash notice: sound and instant counter. Pick up any cash once after switching it on.",
-             [] { cashnotice::set(cashnotice::g_enabled); });
-    m.info("Cash Notice Status", "Ready once the game has handled a real cash change.", [] { return std::string(cashnotice::armed() ? "ready" : cashnotice::installed() ? "pick up cash once" : "off"); });
-    m.list("Cash Notice Variant", &cashnotice::g_variant, {"Learned From Pickup", "No Source", "No Source, Id 0"},
-           "Test only: how Add's cash notice describes where the money came from.");
-    m.info("Real Payment Kept", "A real BuckMe payment seen with the hook on (needed by the two tests below).", [] { return std::string(cashnotice::haveTemplate() ? "yes" : "no"); });
-    m.action("Test: Replay Last Real Payment", "Asks the game to repeat the last real BuckMe payment exactly. Experimental.", [] {
+    m.action("Test: Pay $1,000 To Pocket Cash (EXP)", "Experimental: the game's BuckMe payment aimed at the pocket cash item instead.", [] {
         balances(true);
-        util::log("cash pay: before: BuckMe %lld, pocket %lld", (long long)balances().checking, (long long)balances().pocket);
-        util::notify(cashnotice::replayPayment(0) ? "Replay submitted: watch the HUD and BuckMe" : "No real payment kept yet (see the log)");
+        const int64_t before = balances().pocket, bank = balances().checking;
+        const bool ok = cashpay::pocketTest(1000);
+        util::log("cash pay: pocket test sent %d, before: pocket %lld, BuckMe %lld", ok ? 1 : 0, (long long)before, (long long)bank);
+        util::notify(ok ? "Test payment sent: check pocket cash and BuckMe" : "Test payment not sent (see the log)");
     });
-    m.action("Test: Replay Payment As $1,000", "The same, with the amount changed to $1,000. Experimental.", [] {
-        balances(true);
-        util::log("cash pay: before: BuckMe %lld, pocket %lld", (long long)balances().checking, (long long)balances().pocket);
-        util::notify(cashnotice::replayPayment(1000) ? "Replay submitted: watch the HUD and BuckMe" : "No real payment kept yet (see the log)");
-    });
-    m.action("Log Balances", "Writes the live balances to the log (to see what the test payment did).", [] {
-        balances(true);
-        util::log("cash pay: now: BuckMe %lld, pocket %lld, stash %lld", (long long)balances().checking, (long long)balances().pocket, (long long)balances().stash);
-        util::notify("Balances written to the log");
-    });
-    m.action("Probe Cash Notice (Diagnostic)", "Read-only: writes what the game would see to ViceHook.log.", [] { wallet::probeNotice(); util::notify("Probe written to the log"); });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
              "brings it back down to the limit.", [] { repairCaps(); });

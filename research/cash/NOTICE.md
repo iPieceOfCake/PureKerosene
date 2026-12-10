@@ -1,5 +1,19 @@
 # Cash notice (instant HUD counter, pickup sound, "received" notice) - state 2026-12-09, game 1.0.2.1
 
+## SOLVED for BuckMe (2026-12-09 20:07, tested in game): src/cashpay.cpp
+Every pickup / payment / purchase is a transaction object processed by the game's per-frame flush (call chain
+2EDB7B0 -> 2EDC50B -> BFD4C5 .. BFE0B1 -> 1A27ECB dispatcher -> per-class handler -> B7C840 commit). Editing item
+quantities directly never makes one, which is why the HUD and notices stayed quiet.
+- 02EDE700() -> the player's inventory manager.
+- 01BDFA40(manager, u32* handle, params*, u8* flags): create + submit a BuckMe payment (object class 06394160).
+- Params class 0670ED20 (0x40 bytes), identical in every real payment: +08 u64 74B31BE3_00000000, +10 definition
+  644AFCBE, +14 u8 1, +18 652BB85A, +1C 0, +20/+24/+28 list of 12-byte {u32 64C35A35, FLOAT amount, u32 0},
+  +30/+34/+38 empty u32 list. The amount is a float (an int there gave $1); exact up to 2^24, so split larger amounts.
+- Result: money arrives with the notice, instant HUD, and an "Unknown" entry in the BuckMe app (same as Menyoo).
+- Cash pickup transactions: 02ED5D60 (class 06394230, params 0655D180, definition 694CF143); the amount comes from the
+  pickup entity, so not usable without one. Pocket cash: open (test row aims the BuckMe payment at CURRENCY_CASH 7C407083).
+
+
 Goal: after Kerosene's Add on Pocket Cash / BuckMe Checking, the game shows what Menyoo shows: the cash sound, the counter
 updating on the spot, and for BuckMe the "unknown person sent you money" notice.
 
