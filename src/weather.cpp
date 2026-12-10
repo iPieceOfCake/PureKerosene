@@ -383,42 +383,40 @@ void reset() {
 }
 
 void addItems(int menu) {
-    // The other groups' submenus first (ui::create can move the menus).
+    // The submenus first (ui::create can move the menus). Weather lists every type by group, the game's everyday
+    // weathers first.
+    static const char* const kEveryday = "Everyday";
     int sub[7] = {};
-    for (int g = 1; g <= 6; ++g) {
-        sub[g] = ui::create(kGroupNames[g]);
+    for (int g = 0; g <= 6; ++g) {
+        sub[g] = ui::create(g == 0 ? kEveryday : kGroupNames[g]);
         for (int i = 0; i < kTypeCount; ++i) {
             if (kTypes[i].group != g) continue;
-            const std::string desc = util::fmt(i18n::tr("%s weather (%s).").c_str(), i18n::tr(kGroupNames[g]).c_str(), kTypes[i].id);
+            const std::string desc = g == 0 ? util::fmt(i18n::tr("Everyday weather (%s): sets it at once, clouds and all, and it stays.").c_str(), kTypes[i].id)
+                                            : util::fmt(i18n::tr("%s weather (%s).").c_str(), i18n::tr(kGroupNames[g]).c_str(), kTypes[i].id);
             ui::get(sub[g]).action(kTypes[i].label, desc,
                                    [i] { apply(i); })
-                .val([i] { return g_cur == i ? std::string("On") : std::string(); });
+                .val([i] { return g_cur == i ? std::string("ON") : std::string(); });
         }
     }
-    const int more = ui::create("More Weather Types");
-    for (int g = 1; g <= 6; ++g) ui::get(more).link(kGroupNames[g], sub[g], kGroupDesc[g]);
+    const int types = ui::create("Weather Types");
+    ui::get(types).link(kEveryday, sub[0], "The game's own everyday weathers: clear, clouds, haze, fog, rain and storms.");
+    for (int g = 1; g <= 6; ++g) ui::get(types).link(kGroupNames[g], sub[g], kGroupDesc[g]);
 
-    std::vector<std::string> names, snowNames;
+    std::vector<std::string> snowNames;
     g_main.clear();
     for (int i = 0; i < kTypeCount; ++i)
-        if (kTypes[i].group == 0) { g_main.push_back(i); names.push_back(kTypes[i].label); }
+        if (kTypes[i].group == 0) g_main.push_back(i);
     for (const SnowLevel& s : kSnowLevels) snowNames.push_back(s.name);
     ui::get(menu)
-        .list("Weather", &g_sel, names, "Sets the weather at once, clouds and all, and it stays: the weather cycle waits.",
-              [] { if (g_sel >= 0 && g_sel < int(g_main.size())) apply(g_main[size_t(g_sel)]); })
-        .link("More Weather Types", more, "Every other weather type of the game: classic, seasonal and mission weathers.")
-        .toggle("Keep This Weather", &g_keep,
-                "Also stops the game's weather updates, and puts the weather back at once if a mission or script "
-                "changes it.",
-                [] {
-                    setFrozen(g_keep);
-                    if (g_keep && g_cur < 0) apply(g_main.empty() ? 0 : g_main[size_t(g_sel)]);
-                })
+        .info("Current Weather", "What the game shows now. While it changes, the weather it is turning into.", [] {
+            const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
+            return prev == next ? displayNameOf(next) : "to " + displayNameOf(next);  // short: it has to fit the row
+        })
+        .link("Weather", types, "Every weather type of the game: everyday, classic, seasonal and mission weathers.")
         .list("Rain", &g_rain, std::vector<std::string>(std::begin(kRainNames), std::end(kRainNames)),
               "Rain on top of any weather, through the game's own rain modules. Weather Decides hands it back. Rain "
               "and Snow take turns.",
               [] { setRain(g_rain); })
-        .exp()
         .list("Wind", &g_wind, std::vector<std::string>(std::begin(kWindNames), std::end(kWindNames)),
               "Wind speed: trees, flags, waves. Weather Decides hands it back.",
               [] { MISC::SET_WIND_SPEED(kWind[g_wind]); })
@@ -426,15 +424,21 @@ void addItems(int menu) {
               "GTA VI has no falling snow of its own: this is its hail effect (white flakes falling) on a rainy sky, "
               "with the game's snow level for snow on cars and specks on the grass. Off goes back to the weather before.",
               [] { if (g_snowSel) snowOn(g_snowSel); else snowOff(); })
-        .exp()
         .action("Snow Day", "Heavy snow, straight away.", [] { snowOn(4); })
-        .exp()
+        .toggle("Keep This Weather", &g_keep,
+                "Also stops the game's weather updates, and puts the weather back at once if a mission or script "
+                "changes it.",
+                [] {
+                    setFrozen(g_keep);
+                    if (!g_keep || g_cur >= 0) return;
+                    // nothing picked yet: keep the weather the game shows now
+                    const uint32_t now = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
+                    for (int i = 0; i < kTypeCount; ++i)
+                        if (util::joaat(kTypes[i].id) == now) return apply(i);
+                    apply(g_main.empty() ? 0 : g_main[size_t(g_sel)]);
+                })
         .action("Lightning Strike", "A lightning flash and thunder, now.", [] { MISC::FORCE_LIGHTNING_FLASH(); })
-        .action("Back to Normal Weather", "Hands the weather, rain, wind and snow back to the game.", [] { backToNormal(); })
-        .info("Current Weather", "What the game shows now (previous -> next while it changes).", [] {
-            const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
-            return prev == next ? displayNameOf(next) : displayNameOf(prev) + " -> " + displayNameOf(next);
-        });
+        .action("Back to Normal Weather", "Hands the weather, rain, wind and snow back to the game.", [] { backToNormal(); });
 }
 
 // World tick, every frame. Twice a second while Keep This Weather is on (two native reads), and every 2 s while a

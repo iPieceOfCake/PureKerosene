@@ -263,6 +263,7 @@ struct Settings {
     bool muteInput = false;
     bool pauseMenu = false;  // EXP: the menu on the game's pause screen (pausemenu.cpp)
     bool dx12Menu = false;   // EXP: the menu drawn inside the game's DX12 frame (gfx.cpp), read at startup
+    bool clock12 = false;    // Home > Time shows the clock as 12-hour (7:00 AM) instead of 24-hour (07:00)
     bool smoothMenu = true;  // EXP: with Render In DX12, the open menu runs on the render thread (every frame)
     // Text & Font (Menu Settings > Text & Font)
     std::string font = "Segoe UI Semibold";  // the in-game renderer's font (ViceHook's overlay always uses its own)

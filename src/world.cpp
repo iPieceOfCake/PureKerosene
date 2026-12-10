@@ -351,19 +351,48 @@ void labArea(float r, uint32_t flags) {
 }
 
 // Home > Time (the clock and game speed) and Home > Weather: one page each since PureKerosene 0.10.1 (was Time & Weather).
+// The clock reads 24-hour (07:00) or 12-hour (7:00 AM), Clock Format; the rows keep their names either way (key binds).
+std::string clockText(int h, int m) {
+    if (!ui::settings.clock12) return util::fmt("%02d:%02d", h, m);
+    return util::fmt("%d:%02d %s", h % 12 == 0 ? 12 : h % 12, m, h < 12 ? "AM" : "PM");
+}
+std::string hourText(int h) {
+    if (!ui::settings.clock12) return util::fmt("%02d:00", h);
+    return util::fmt("%d %s", h % 12 == 0 ? 12 : h % 12, h < 12 ? "AM" : "PM");
+}
+void setClock(int h, int m) {
+    g_hour = h, g_minute = m;
+    CLOCK::SET_CLOCK_TIME(h, m, 0, FALSE);
+}
+
 int buildTime() {
     int id = ui::create("Time", "time");
-    ui::get(id)
-        .list("Slow Motion Preset", &g_speedPreset, names(kSpeedNames), "Game speed presets.", [] { g_speed = kSpeeds[g_speedPreset]; })
-        .real("Game Speed", &g_speed, 0.1f, 1.0f, 0.05f, "%.2fx", "Fine control of game speed (MISC::SET_TIME_SCALE, held every frame).")
-        .integer("Time of Day", &g_hour, 0, 23, 1, "%02d:00", "Scrub the clock: the game follows as you scroll.",
-                 [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
-        .integer("Minute", &g_minute, 0, 59, 1, ":%02d", "Fine-tune the minute.", [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
-        .action("Morning 07:00", "", [] { g_hour = 7; g_minute = 0; CLOCK::SET_CLOCK_TIME(7, 0, 0, FALSE); })
-        .action("Noon 12:00", "", [] { g_hour = 12; g_minute = 0; CLOCK::SET_CLOCK_TIME(12, 0, 0, FALSE); })
-        .action("Sunset 19:00", "", [] { g_hour = 19; g_minute = 0; CLOCK::SET_CLOCK_TIME(19, 0, 0, FALSE); })
-        .action("Midnight 00:00", "", [] { g_hour = 0; g_minute = 0; CLOCK::SET_CLOCK_TIME(0, 0, 0, FALSE); })
-        .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); });
+    ui::get(id).rebuild = [](ui::Menu& m) {
+        static std::vector<std::string> hours;
+        hours.clear();
+        for (int h = 0; h < 24; ++h) hours.push_back(hourText(h));
+        static int s_format = 0;
+        s_format = ui::settings.clock12 ? 1 : 0;
+        m.list("Time of Day", &g_hour, hours, "Scrub the clock: the game follows as you scroll.", [] { setClock(g_hour, g_minute); })
+            .integer("Minute", &g_minute, 0, 59, 1, ":%02d", "Fine-tune the minute.", [] { setClock(g_hour, g_minute); })
+            .action("Morning", "Sets the clock to 7 in the morning.", [] { setClock(7, 0); })
+            .val([] { return clockText(7, 0); })
+            .action("Noon", "Sets the clock to midday.", [] { setClock(12, 0); })
+            .val([] { return clockText(12, 0); })
+            .action("Sunset", "Sets the clock to 7 in the evening.", [] { setClock(19, 0); })
+            .val([] { return clockText(19, 0); })
+            .action("Midnight", "Sets the clock to midnight.", [] { setClock(0, 0); })
+            .val([] { return clockText(0, 0); })
+            .list("Clock Format", &s_format, {"24-Hour", "12-Hour"}, "How the times on this page read: 24-hour (19:00) or 12-hour (7:00 PM).",
+                  [] {
+                      ui::settings.clock12 = s_format == 1;
+                      settingsm::save();
+                      ui::refresh();
+                  })
+            .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
+            .list("Slow Motion Preset", &g_speedPreset, names(kSpeedNames), "Game speed presets.", [] { g_speed = kSpeeds[g_speedPreset]; })
+            .real("Game Speed", &g_speed, 0.1f, 1.0f, 0.05f, "%.2fx", "Fine control of game speed (MISC::SET_TIME_SCALE, held every frame).");
+    };
     return id;
 }
 

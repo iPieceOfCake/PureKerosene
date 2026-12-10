@@ -379,6 +379,8 @@ namespace {
 std::deque<Menu> g_menus;  // deque: references stay valid while menus are created during building
 struct Frame { int menu; int sel; int top; };
 std::vector<Frame> g_nav;
+// Home's search bar (between the title bar and the breadcrumb): Up from Home's first row selects it, Enter opens Search.
+bool g_searchFocus = false;
 bool g_open = false, g_blockLinger = false;
 float g_fade = 0.f, g_hl = 0.f;
 bool g_snap = true;
@@ -437,15 +439,18 @@ void bindsLoad() {
         const int vk = atoi(p.second.c_str());
         if (vk <= 0 || vk >= 256) continue;
         std::string id = p.first;
-        // Time & Weather became Time and Weather (0.10.1-PK): the clock's rows went to Time, the rest to Weather.
-        static const std::string kOld = "Time & Weather|";
-        if (id.compare(0, kOld.size(), kOld) == 0) {
-            const std::string row = id.substr(kOld.size());
-            static const char* const kTimeRows[] = {"Morning 07:00", "Noon 12:00", "Sunset 19:00", "Midnight 00:00"};
-            bool timeRow = false;
-            for (const char* r : kTimeRows) timeRow = timeRow || row == r;
-            id = (timeRow ? "Time|" : "Weather|") + row;
-            moved = true;
+        // Time & Weather became Time and Weather (0.10.1-PK): the clock's rows went to Time (and lost the time in their
+        // names: Morning, Noon, Sunset, Midnight), the rest to Weather.
+        static const std::string kOld = "Time & Weather|", kTime = "Time|";
+        static const char* const kClock[][2] = {{"Morning 07:00", "Morning"}, {"Noon 12:00", "Noon"}, {"Sunset 19:00", "Sunset"},
+                                                {"Midnight 00:00", "Midnight"}};
+        const bool old = id.compare(0, kOld.size(), kOld) == 0, time = id.compare(0, kTime.size(), kTime) == 0;
+        if (old || time) {
+            const std::string row = id.substr(old ? kOld.size() : kTime.size());
+            std::string to = old ? "Weather|" + row : id;
+            for (const auto& c : kClock)
+                if (row == c[0]) to = kTime + c[1];
+            if (to != id) { id = to; moved = true; }
         }
         g_binds.emplace_back(id, vk);
     }
@@ -1344,9 +1349,19 @@ void navigate() {
     Frame& f = g_nav.back();
     std::vector<Item>& items = get(f.menu).items;
     const int n = int(items.size());
+    const bool home = g_nav.size() == 1;
+    if (!home) g_searchFocus = false;
+    if (home && g_searchFocus) {
+        if (g_btn[B_DOWN].pressed) { g_searchFocus = false; f.sel = 0; clampScroll(f, n); g_snap = true; }
+        else if (g_btn[B_UP].pressed) { g_searchFocus = false; f.sel = std::max(0, n - 1); clampScroll(f, n); g_snap = true; }
+        else if (g_btn[B_SELECT].pressed) runFn([] { openSearch(); });
+        else if (g_btn[B_BACK].pressed) pop();
+        return;
+    }
     if (n > 0) {
         if (g_btn[B_UP].fired) {
             if (f.sel > 0) f.sel--;
+            else if (home && g_btn[B_UP].pressed) { g_searchFocus = true; return; }
             else if (g_btn[B_UP].pressed) { f.sel = n - 1; g_snap = true; }
         }
         if (g_btn[B_DOWN].fired) {
@@ -1581,6 +1596,31 @@ void drawMenu() {
     text(util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n), x + w - th::PadX, tcy, th::TextSmall, th::TextDim, 2);
     y += th::TitleH;
 
+    // 2b. Home's search bar
+    const bool searchBar = g_nav.size() == 1, searchSel = searchBar && g_searchFocus;
+    if (searchBar) {
+        static int s_icon = -2;
+        if (s_icon == -2) {
+            const std::wstring p = util::dataDir() + L"icons\\search.png";
+            s_icon = util::fileExists(p) ? createTexture(util::toUtf8(p).c_str()) : -1;
+        }
+        rect(x, y, w, th::RowH, th::Panel);
+        if (searchSel) {
+            if (g_look.selection >= 0) drawImage(g_look.selection, x, y, w, th::RowH, g_alpha * g_look.selectionAlpha);
+            else hgrad(x, y, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
+            if (g_look.selBar) { rect(x, y, PX(4), th::RowH, selc); rect(x + PX(4), y, PX(2), th::RowH, WithA(acc2, 0x90)); }
+        }
+        const float cy = y + th::RowH * 0.5f, ih = th::RowH * 0.50f, iw = ih * (g_winH / g_winW);
+        float lx = x + th::PadX + (searchSel ? PX(4) : 0.f);
+        if (s_icon >= 0) {
+            drawImage(s_icon, SnapX(lx), SnapY(cy - ih * 0.5f), iw, ih, g_alpha * (searchSel ? 1.f : 0.75f));
+            lx += iw + PX(10);
+        }
+        text(i18n::tr("Search..."), lx, cy, th::TextRow, searchSel ? th::TextSel : th::TextDim, 0);
+        hgrad(x, y + th::RowH - PY(1), w, PY(1), WithA(acc, 0x60), WithA(acc2, 0x20));
+        y += th::RowH;
+    }
+
     // 3. Breadcrumb (+ search filter)
     rect(x, y, w, th::CrumbH, th::CrumbBar);
     std::string crumb = breadcrumb(w - th::PadX * 2.f - (m.filter.empty() ? 0.f : 0.08f));
@@ -1599,17 +1639,19 @@ void drawMenu() {
         text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
     } else {
         float hy = y + g_hl * th::RowH;
-        if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
-        else hgrad(x, hy, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
-        if (g_look.selBar) {
-            rect(x, hy, PX(4), th::RowH, selc);
-            rect(x + PX(4), hy, PX(2), th::RowH, WithA(acc2, 0x90));
+        if (!searchSel) {
+            if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+            else hgrad(x, hy, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
+            if (g_look.selBar) {
+                rect(x, hy, PX(4), th::RowH, selc);
+                rect(x + PX(4), hy, PX(2), th::RowH, WithA(acc2, 0x90));
+            }
         }
         const float right = x + w - th::PadX - (scroll ? PX(8) : 0.f);
         for (int i = 0; i < vis; ++i) {
             int idx = f.top + i;
             const Item& it = m.items[size_t(idx)];
-            bool sel = idx == f.sel;
+            bool sel = idx == f.sel && !searchSel;
             float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
             if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
             float lx = x + th::PadX + (sel ? PX(4) : 0.f);
@@ -1633,8 +1675,9 @@ void drawMenu() {
     y += listH;
 
     // 5. Description
-    const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
-    std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
+    const Item* cur = n > 0 && !searchSel ? &m.items[size_t(f.sel)] : nullptr;
+    std::string desc = searchSel ? i18n::tr("Search every option on every page: type part of a name, and pick a result to go straight to it.")
+                     : cur ? cur->desc : i18n::tr("Nothing here yet.");
     if (cur && cur->badge == Badge::Exp)
         desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
                                        : "  [" + i18n::tr("EXP: locked, see Menu Settings") + "]";
