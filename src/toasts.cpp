@@ -12,7 +12,7 @@ struct Toast { std::string text; double born; };
 std::vector<Toast> g_toasts;  // oldest first
 constexpr size_t kMax = 5;
 
-const float kSizes[] = {0.018f, 0.022f, 0.028f, 0.036f};
+const float kSizes[] = {0.014f, 0.018f, 0.022f, 0.028f, 0.036f};  // Micro, Small, Medium, Large, Huge
 
 float units(const std::string& s) {  // text width in "average characters"; wide (non-ASCII) glyphs count double
     float u = 0;
@@ -42,7 +42,7 @@ void draw() {
     g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(), [&](const Toast& t) { return now - t.born > life; }), g_toasts.end());
     if (ui::hidden()) return;  // clean recording mode
     const ui::Settings& s = ui::settings;
-    const float size = kSizes[std::max(0, std::min(3, s.toastSize))];
+    const float size = kSizes[std::max(0, std::min(4, s.toastSize))];
     const float aspect = std::max(0.5f, ui::winAspect());
     const float em = size / aspect;                 // one text height, as a fraction of the window width
     const float h = size * 1.75f, gap = size * 0.35f, padX = em * 0.75f, stripe = ui::PX(4);

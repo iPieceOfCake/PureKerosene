@@ -242,7 +242,8 @@ struct Settings {
     int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey()); -1: none (not for the menu key)
     // Notifications (Kerosene draws its own, sized to the text)
     bool toastOn = true;
-    int toastSize = 1;          // 0 small .. 3 huge
+    int padCombo = 0;           // the pad buttons that open / close the menu (ui::padComboNames())
+    int toastSize = 2;          // 0 micro, 1 small .. 4 huge
     int toastColor = 0;         // 0 follows the menu theme
     int toastSeconds = 3;
     float toastX = 0.010f, toastY = 0.040f;
@@ -286,6 +287,8 @@ bool capturingKey();
 // Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
 // Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
 std::vector<std::string> themeNames();
+std::vector<std::string> padComboNames();  // "RB + Left", ... (settings.padCombo indexes it)
+std::string padComboName();                // the current one
 std::vector<std::string> fontNames();   // built-in Windows fonts, then any .ttf / .otf in Kerosene\fonts
 void applyFont();                       // hands settings.font to the in-game renderer
 int themeCount();

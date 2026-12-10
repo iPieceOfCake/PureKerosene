@@ -82,7 +82,9 @@ void load() {
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
     s.toastOn = ini.geti("toast_on", s.toastOn) != 0;
-    s.toastSize = std::max(0, std::min(3, ini.geti("toast_size", s.toastSize)));
+    // toast_text_size: 0 Micro .. 4 Huge. Older settings have toast_size, 0 Small .. 3 Huge.
+    if (!ini.get("toast_text_size").empty()) s.toastSize = std::max(0, std::min(4, ini.geti("toast_text_size", s.toastSize)));
+    else if (!ini.get("toast_size").empty()) s.toastSize = std::max(0, std::min(3, ini.geti("toast_size", 1))) + 1;
     s.toastColor = std::max(0, std::min(5, ini.geti("toast_color", s.toastColor)));
     s.toastSeconds = std::max(1, std::min(10, ini.geti("toast_seconds", s.toastSeconds)));
     s.toastX = std::max(0.f, std::min(0.90f, ini.getf("toast_x", s.toastX)));
@@ -94,10 +96,12 @@ void load() {
     s.textScale = std::max(70, std::min(150, ini.geti("text_scale", s.textScale)));
     s.showExp = ini.geti("show_exp", s.showExp) != 0;
     s.textShadow = ini.geti("text_shadow", s.textShadow) != 0;
+    s.padCombo = std::max(0, std::min(int(ui::padComboNames().size()) - 1, ini.geti("pad_menu_combo", s.padCombo)));
     {
         const std::string bk = util::lower(util::trim(ini.get("bind_key", "delete")));
         const int vk = ui::keyFromName(bk);
         if (vk) s.bindKey = vk;
+        else if (bk == "none") s.bindKey = 0;  // cleared (Clear All Hotkeys)
     }
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
@@ -120,7 +124,7 @@ void save() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : s.keys[i] < 0 ? std::string("none") : std::string("auto"));
     ini.seti("toast_on", s.toastOn);
-    ini.seti("toast_size", s.toastSize);
+    ini.seti("toast_text_size", s.toastSize);
     ini.seti("toast_color", s.toastColor);
     ini.seti("toast_seconds", s.toastSeconds);
     ini.setf("toast_x", s.toastX);
@@ -132,7 +136,8 @@ void save() {
     ini.seti("text_scale", s.textScale);
     ini.seti("show_exp", s.showExp);
     ini.seti("text_shadow", s.textShadow);
-    ini.set("bind_key", ui::keyName(s.bindKey));
+    ini.seti("pad_menu_combo", s.padCombo);
+    ini.set("bind_key", s.bindKey ? ui::keyName(s.bindKey) : std::string("none"));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
@@ -164,21 +169,13 @@ int buildMenu() {
             save();
             util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
         })
-        .link("Themes & Menu Layout", layoutM, "Where the menu sits, how wide it is, its colours and themes, and the footer key hints.")
-        .link("Text & Font", textM, dx12 ? "Font, text size, text shadow and the EXP badges."
-                                          : "Needs Render In DX12 (Render & Experimental), then a restart of the game.");
-    if (!dx12) ui::get(id).na();
-    ui::get(id)
-        .link("Render & Experimental", renderM, "Experimental options, the menu on the pause screen and the in-game (DX12) renderer.")
-        .toggle("Clean Recording Mode", &s.cleanMode,
-                "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
-        .toggle("Mute Game Input While Open", &s.muteInput,
-                "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
-                "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
+        .link("Themes & Menu Layout", layoutM, "Where the menu sits, how wide it is, its colours and themes, the footer key hints, "
+              "game input while it's open, and Text & Font.")
+        .link("Render & Experimental", renderM, "Experimental options, clean recording, the menu on the pause screen and the in-game (DX12) renderer.")
         .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
-        .link("Maintenance", maintM, "Reload the data files, turn every effect off, reset the menu's look, or unload Kerosene.")
+        .link("Maintenance", maintM, "Reload the data files, turn every effect off, reset the menu's look, or unload " PUREKEROSENE_NAME ".")
         .link("About", about, "Version, credits and licences.");
 
     ui::get(layoutM)
@@ -192,11 +189,20 @@ int buildMenu() {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, n == 1 ? "" : "s");
         })
-        .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist);
+        .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
+        .toggle("Mute Game Input While Menu Is Open", &s.muteInput,
+                "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
+                "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
+        .link("Text & Font", textM, dx12 ? "Font, text size, text shadow and the EXP badges."
+                                          : "Needs Render In DX12 (Render & Experimental), then a restart of the game.");
+    if (!dx12) ui::get(layoutM).na();
 
     ui::get(renderM)
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
+        .toggle("Clean Recording Mode", &s.cleanMode,
+                "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Works with both "
+                "ViceHook's overlay and Render In DX12. Hotkey: see Hotkeys.")
         .toggle("Menu On Pause Screen", &s.pauseMenu,
                 "Lets the menu open and work while GTA's pause menu is open. Actions you pick there run when you resume. "
                 "Switching it on starts a small helper thread; if the game misbehaves, switch it off.", persist)
@@ -245,7 +251,7 @@ int buildMenu() {
             ui::applyFont();
             util::notify("Menu UI reset");
         })
-        .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
+        .action("Unload PureKerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
@@ -259,7 +265,7 @@ int buildMenu() {
             ui::close();
             extras::releaseInput();
             g_unloaded = true;
-            util::notify("Kerosene unloaded");
+            util::notify(PUREKEROSENE_NAME " unloaded");
         });
 
     // Hotkeys: press a row, then the new key (Esc cancels). Two hotkeys can't share a key.
@@ -323,24 +329,32 @@ int buildMenu() {
                     ui::refresh();
                 });
             })
-            .val([] { return ui::capturingKey() ? std::string("Press a key...") : ui::keyName(ui::settings.bindKey); });
+            .val([] { return ui::capturingKey() ? std::string("Press a key...") : ui::settings.bindKey ? ui::keyName(ui::settings.bindKey) : std::string("None"); });
         m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
                  "F5 / F8 / F4 / F11 / F12 under larp (it uses F6, F7, F9 and F10).", [] {
                 for (int& k : ui::settings.keys) k = 0;
+                ui::settings.padCombo = 0;
+                ui::settings.bindKey = VK_DELETE;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
                 ui::refresh();
             })
-            .action("Clear All Hotkeys", "Leaves every hotkey except Open / Close Menu unassigned (no key does anything). Pick a key again to assign one.", [] {
+            .action("Clear All Hotkeys", "Leaves every hotkey except Open / Close Menu unassigned, Assign Key To Option too (no key does anything). "
+                    "Pick a key again to assign one.", [] {
                 for (int i = 1; i < int(ui::Hotkey::Count); ++i) ui::settings.keys[i] = -1;
+                ui::settings.bindKey = 0;
                 save();
                 util::notify("All hotkeys cleared (the menu key stays)");
                 ui::refresh();
             })
-            .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
-                  [] { return std::string("RB + Left"); })
+            .list("Pad: Open / Close Menu", &ui::settings.padCombo, ui::padComboNames(),
+                  "The pad buttons that open and close the menu: hold the first, press the second (RB = R1, LB = L1, A = Cross, "
+                  "X = Square on PlayStation). Left / Right picks another.", [] {
+                      save();
+                      util::notify("Pad: %s opens the menu", ui::padComboName().c_str());
+                  })
             .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus; larp F6 (mouse), "
                   "F7 (first person), F9 and F10 (GIMZZY's build F2 too). Those keys can't be hotkeys.",
                   [] { return std::string(ui::layerName()); });
@@ -348,7 +362,7 @@ int buildMenu() {
 
     // Notifications
     {
-        static const std::vector<std::string> kSizes = {"Small", "Medium", "Large", "Huge"};
+        static const std::vector<std::string> kSizes = {"Micro", "Small", "Medium", "Large", "Huge"};
         static const std::vector<std::string> kColors = {"Menu Theme", "Dark", "Black", "Midnight Blue", "Wine", "Forest"};
         ui::get(notifM)
             .toggle("Show Notifications", &s.toastOn, "Switch the messages off completely (they are still written to ViceHook.log).", persist)

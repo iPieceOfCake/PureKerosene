@@ -80,7 +80,7 @@ void uiMain() {
     if (ver != KEROSENE_GAME_BUILD)
         util::toast(PUREKEROSENE_NAME " v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", PUREKEROSENE_VERSION, ver);
     else
-        util::toast(PUREKEROSENE_NAME " v%s ready: %s opens the menu (pad: RB + d-pad left)", PUREKEROSENE_VERSION, key.c_str());
+        util::toast(PUREKEROSENE_NAME " v%s ready: %s opens the menu (pad: %s)", PUREKEROSENE_VERSION, key.c_str(), ui::padComboName().c_str());
 
     bool recovered = false;
     double last = util::now();

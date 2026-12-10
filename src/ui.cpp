@@ -736,11 +736,44 @@ static bool gameInFront() {
     return fg && pid == GetCurrentProcessId();
 }
 
+// The pad buttons that open / close the menu: hold the first, press the second (either order for two shoulder or two
+// stick buttons). Like other menus' choices; RB + Left is the default (ViceMenu already uses RB + Right).
+namespace {
+struct PadCombo { const char* name; int hold, press; };
+const PadCombo kPadCombos[] = {
+    {"RB + Left", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_DPAD_LEFT},
+    {"RB + Right", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_DPAD_RIGHT},
+    {"RB + Up", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_DPAD_UP},
+    {"RB + Down", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_DPAD_DOWN},
+    {"LB + Left", VK_GAMEPAD_LEFT_SHOULDER, VK_GAMEPAD_DPAD_LEFT},
+    {"LB + Right", VK_GAMEPAD_LEFT_SHOULDER, VK_GAMEPAD_DPAD_RIGHT},
+    {"LB + Up", VK_GAMEPAD_LEFT_SHOULDER, VK_GAMEPAD_DPAD_UP},
+    {"LB + Down", VK_GAMEPAD_LEFT_SHOULDER, VK_GAMEPAD_DPAD_DOWN},
+    {"RB + A", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_A},
+    {"RB + X", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_X},
+    {"LB + RB", VK_GAMEPAD_LEFT_SHOULDER, VK_GAMEPAD_RIGHT_SHOULDER},
+    {"Back + Start", VK_GAMEPAD_VIEW, VK_GAMEPAD_MENU},
+    {"L3 + R3", VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON},
+};
+const PadCombo& padCombo() {
+    const int n = int(sizeof kPadCombos / sizeof kPadCombos[0]);
+    return kPadCombos[std::max(0, std::min(n - 1, settings.padCombo))];
+}
+}  // namespace
+std::vector<std::string> padComboNames() {
+    std::vector<std::string> out;
+    for (const PadCombo& c : kPadCombos) out.push_back(c.name);
+    return out;
+}
+std::string padComboName() { return padCombo().name; }
+
 static void pollPad() {
     static const struct { WORD bit; int vk; } kMap[] = {
         {0x0001, VK_GAMEPAD_DPAD_UP}, {0x0002, VK_GAMEPAD_DPAD_DOWN}, {0x0004, VK_GAMEPAD_DPAD_LEFT},
-        {0x0008, VK_GAMEPAD_DPAD_RIGHT}, {0x0200, VK_GAMEPAD_RIGHT_SHOULDER}, {0x1000, VK_GAMEPAD_A},
-        {0x2000, VK_GAMEPAD_B},
+        {0x0008, VK_GAMEPAD_DPAD_RIGHT}, {0x0010, VK_GAMEPAD_MENU}, {0x0020, VK_GAMEPAD_VIEW},
+        {0x0040, VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON}, {0x0080, VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON},
+        {0x0100, VK_GAMEPAD_LEFT_SHOULDER}, {0x0200, VK_GAMEPAD_RIGHT_SHOULDER}, {0x1000, VK_GAMEPAD_A},
+        {0x2000, VK_GAMEPAD_B}, {0x4000, VK_GAMEPAD_X}, {0x8000, VK_GAMEPAD_Y},
     };
     static WORD s_last = 0;
     util::Pad pad{};
@@ -812,28 +845,30 @@ static void updateInput(double now) {
         g_pressedNow[k] = g_presses[k] > 0;
         g_presses[k] = 0;
     }
-    const bool rb = g_down[VK_GAMEPAD_RIGHT_SHOULDER];
+    // While the combo's first button is held, its second one is the menu toggle, not navigation.
+    const PadCombo& combo = padCombo();
+    const bool holding = g_down[combo.hold];
     auto raw = [&](int b) -> std::pair<bool, bool> {  // {held, pressed this frame}
         auto any = [&](std::initializer_list<int> vks) {
             bool h = false, p = false;
-            for (int vk : vks) { h = h || g_down[vk]; p = p || g_pressedNow[vk]; }
+            for (int vk : vks) {
+                if (holding && vk == combo.press) continue;
+                h = h || g_down[vk];
+                p = p || g_pressedNow[vk];
+            }
             return std::make_pair(h, p);
         };
         switch (b) {
         case B_UP:     return any({VK_UP, VK_NUMPAD8, VK_GAMEPAD_DPAD_UP});
         case B_DOWN:   return any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN});
-        case B_LEFT: {
-            auto r = any({VK_LEFT, VK_NUMPAD4});
-            if (!rb) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
-            return r;
-        }
+        case B_LEFT:   return any({VK_LEFT, VK_NUMPAD4, VK_GAMEPAD_DPAD_LEFT});
         case B_RIGHT:  return any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT});
         case B_SELECT: return any({VK_RETURN, VK_NUMPAD5, VK_GAMEPAD_A});
         case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_GAMEPAD_B});
         case B_TOGGLE: {
-            // The menu hotkey, or RB + d-pad LEFT on a pad (ViceMenu already uses RB + d-pad right).
-            bool pad = rb && g_down[VK_GAMEPAD_DPAD_LEFT];
-            bool padP = rb && g_pressedNow[VK_GAMEPAD_DPAD_LEFT];
+            // The menu hotkey, or the pad combo (Menu Settings > Hotkeys > Pad: Open / Close Menu)
+            const bool pad = holding && g_down[combo.press];
+            const bool padP = (holding && g_pressedNow[combo.press]) || (g_down[combo.press] && g_pressedNow[combo.hold]);
             const int key = hotkey(Hotkey::Menu);
             return {g_down[key] || pad, g_pressedNow[key] || padP};
         }
@@ -1514,15 +1549,17 @@ void drawMenu() {
             footerCell(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + h2, h2, r1, adj || page);
             footerCell(i18n::tr("Enter: Select").c_str(), x, h2, r2, true);
             footerCell(i18n::tr("Backspace: Back").c_str(), x + h2, h2, r2, true);
-            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x, h2, r3, canBind);
+            footerCell((settings.bindKey ? bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key") : i18n::tr("Bind Key: none")).c_str(),
+                       x, h2, r3, canBind && settings.bindKey);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + h2, h2, r3, true);
         } else {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, h2, r1, true);
             footerCell(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + h2, h2, r1, adj || page);
             footerCell(i18n::tr("A: Select").c_str(), x, h2, r2, true);
             footerCell(i18n::tr("B: Back").c_str(), x + h2, h2, r2, true);
-            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x, h2, r3, canBind);
-            footerCell(i18n::tr("RB+Left: Close").c_str(), x + h2, h2, r3, true);
+            footerCell((settings.bindKey ? bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key") : i18n::tr("Bind Key: none")).c_str(),
+                       x, h2, r3, canBind && settings.bindKey);
+            footerCell((padComboName() + ": " + i18n::tr("Close")).c_str(), x + h2, h2, r3, true);
         }
         y += fH;
     } else {
