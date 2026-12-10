@@ -12,6 +12,7 @@
 #define drawRect pausedraw::rect
 #define drawText pausedraw::text
 #define drawImage pausedraw::image
+#define createTexture pausedraw::texture
 #include <sstream>
 #include <atomic>
 #include <mutex>

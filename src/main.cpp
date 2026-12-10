@@ -86,6 +86,7 @@ void uiMain() {
     for (;;) {
         pausemenu::beat();
         ui::drainDeferred();
+        gfx::begin();  // this tick's drawing goes to the in-game renderer when it's on
         const double now = util::now();
         const float dt = float(std::min(0.1, std::max(0.0, now - last)));
         last = now;
@@ -136,6 +137,7 @@ void uiMain() {
             speedometer::draw();
         }
         toasts::draw();
+        gfx::end();
         WAIT(0);
     }
 }
@@ -149,10 +151,12 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         scriptRegister(module, uiMain);
         scriptRegister(module, jobs::workerMain);
         keyboardHandlerRegister(ui::onKeyboard);
+        gfx::start();  // only with "Draw Menu Inside The Game" on (settings.ini, read now)
         break;
     case DLL_PROCESS_DETACH:
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         moneytrace::set(false);
+        gfx::stop();
         pausemenu::shutdown();    // the pause thread off (a short wait)
         padmute::restore();       // the game's pad functions back in its import table (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)

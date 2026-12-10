@@ -518,3 +518,4 @@ bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 int slot();
 }
+#include "gfx.h"

@@ -92,6 +92,7 @@ void load() {
     s.toastY = std::max(0.f, std::min(0.90f, ini.getf("toast_y", s.toastY)));
     s.muteInput = ini.geti("mute_input", s.muteInput) != 0;
     s.pauseMenu = ini.geti("pause_menu", s.pauseMenu) != 0;
+    s.dx12Menu = ini.geti("dx12_menu", s.dx12Menu) != 0;
     {
         const std::string bk = util::lower(util::trim(ini.get("bind_key", "delete")));
         const int vk = ui::keyFromName(bk);
@@ -128,6 +129,7 @@ void save() {
     ini.setf("toast_y", s.toastY);
     ini.seti("mute_input", s.muteInput);
     ini.seti("pause_menu", s.pauseMenu);
+    ini.seti("dx12_menu", s.dx12Menu);
     ini.set("bind_key", ui::keyName(s.bindKey));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
@@ -178,6 +180,14 @@ int buildMenu() {
         .toggle("Menu On Pause Screen (EXP)", &s.pauseMenu,
                 "Experimental: lets the menu open and work while GTA's pause menu is open. Actions you pick there run when you resume. "
                 "Switching it on starts a small helper thread; if the game misbehaves, switch it off.", persist)
+        .toggle("Draw Menu Inside The Game (EXP)", &s.dx12Menu,
+                "Experimental: the menu is drawn inside the game's own picture (DX12) instead of ViceHook's overlay window, so it looks "
+                "the same on the pause screen, stays visible with another window in front, and shows images everywhere. "
+                "Takes effect the next time the game starts.",
+                [] {
+                    save();
+                    util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
+                })
         .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
@@ -208,6 +218,7 @@ int buildMenu() {
             ui::settings.bindKey = keep.bindKey;
             ui::settings.muteInput = keep.muteInput;
             ui::settings.pauseMenu = keep.pauseMenu;
+            ui::settings.dx12Menu = keep.dx12Menu;
             save();
             util::notify("Menu UI reset");
         })

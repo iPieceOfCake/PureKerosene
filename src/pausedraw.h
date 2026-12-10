@@ -8,6 +8,7 @@ namespace pausedraw {
 void rect(float x, float y, float w, float h, uint32_t rgba);
 void text(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
 void image(int texture, float x, float y, float w, float h, float opacity);
+int texture(const char* utf8Path);  // ViceHook's createTexture, remembered for the in-game renderer (gfx.cpp)
 // pause thread only
 void begin();      // starts a frame (and marks this thread as the one whose drawing goes to the window)
 void end();        // draws the frame into the window

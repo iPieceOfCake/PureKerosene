@@ -1,5 +1,6 @@
 #include "kerosene.h"
 #include "pausedraw.h"
+#include "gfx.h"
 #include <windows.h>
 #include <algorithm>
 using std::min;
@@ -105,25 +106,36 @@ Gdiplus::StringFormat* fmtFor(int align) {
 bool mine() { return g_inFrame && g_tid.load() == GetCurrentThreadId(); }
 
 void rect(float x, float y, float w, float h, uint32_t rgba) {
+    if (gfx::recording()) { gfx::rect(x, y, w, h, rgba); return; }
     if (mine()) { g_cmds.push_back({0, x, y, w, h, 0, rgba, 0, L""}); return; }
     ::drawRect(x, y, w, h, rgba);
 }
 void text(const char* utf8, float x, float y, float size, uint32_t rgba, int align) {
+    if (gfx::recording()) { gfx::text(utf8, x, y, size, rgba, align); return; }
     if (mine()) { g_cmds.push_back({1, x, y, 0, 0, size, rgba, align, widen(utf8)}); return; }
     ::drawText(utf8, x, y, size, rgba, align);
 }
 void image(int texture, float x, float y, float w, float h, float opacity) {
+    if (gfx::recording()) { gfx::image(texture, x, y, w, h, opacity); return; }
     if (mine()) return;
     ::drawImage(texture, x, y, w, h, opacity);
 }
 
+int texture(const char* utf8Path) {
+    const int id = ::createTexture(utf8Path);
+    if (id >= 0 && utf8Path) gfx::noteTexture(id, utf8Path);
+    return id;
+}
+
 void begin() {
+    if (gfx::drawing()) { gfx::begin(); return; }  // the menu is drawn inside the game's frame: no window of our own
     g_tid = GetCurrentThreadId();
     g_inFrame = true;
     g_cmds.clear();
 }
 
 void end() {
+    if (gfx::recording()) { gfx::end(); hide(); return; }
     g_inFrame = false;
     RECT gr;
     if (g_cmds.empty() || !gameRect(&gr) || !ensureWindow()) { hide(); return; }

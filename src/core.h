@@ -251,6 +251,7 @@ struct Settings {
     // Mute the game's input while the menu is open (keyboard is always blocked; this adds the controller)
     bool muteInput = false;
     bool pauseMenu = false;  // EXP: the menu on the game's pause screen (pausemenu.cpp)
+    bool dx12Menu = false;   // EXP: the menu drawn inside the game's DX12 frame (gfx.cpp), read at startup
     int bindKey = 0x2E;         // VK_DELETE: on a highlighted action row it starts "bind a key to this"
 };
 extern Settings settings;
