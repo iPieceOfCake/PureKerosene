@@ -54,7 +54,16 @@ updating on the spot, and for BuckMe the "unknown person sent you money" notice.
 - Spawn a real cash pickup next to the player (CREATE_PICKUP 0xC22A05A7045F73AF; type hash and value unknown).
 - Which natives Menyoo-like tools call (research/cash/NOTES.md lists the transaction natives 6798EC4C..., EA985A67..., etc.).
 
-## Removing money (open)
+## Removing money (found 20:41 from a game-side trace while Menyoo removed cash; testing)
+- Removals are their own transaction: 0114A4C0(manager, u32* handle, const u8 id[16], i64 qty, u32 definition 8F86DE4F)
+  = "remove qty from this item stack". It builds class 06393C80 (params 066E4B30: +10 definition, +18 the 16-byte id,
+  +28 qty, +30 the item type 7C407083) and submits it through 00DAAC10. The id is the item record's +0x20 (02EC0C50 passes
+  it that way); the quantity is the record's +0x18. Kerosene plans which stacks lose how much (wallet::planSet) and
+  removes from each.
+- These never reach the wallet commit B7C840 (the first trace saw no removal at all); the trace on 00DAAC10 did.
+- The "money spent" message 033265B0(amount) alone shows nothing (tested).
+
+## Earlier dead ends
 - A negative amount in these payments is clamped: -1000 gave +$1 to both pocket cash and BuckMe (20:22). So payments only add.
 - BC9403C8 is the generic "give items to a ped" definition: 0333E6F0 fills +18 (item kind; E9458527 = cash) and the entry
   hash from data. Its neighbours 0333BDE0 / 0333CAE0 / 0333D960 also only give.

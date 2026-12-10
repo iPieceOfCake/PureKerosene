@@ -161,7 +161,7 @@ void set(bool on);
 namespace cashpay {
 bool supported();
 bool buckMe(int64_t amount);      // amount > 0; larger than $16,000,000 goes as several payments
-bool showSpent(int64_t amount);  // the game's red "- $X" on the HUD (message only)
+bool removeStack(uint64_t item, int64_t qty);  // the game's own removal from one item stack (red "- $X", sound)
 bool pocket(int64_t amount);      // pocket cash, the game's "give this character cash" (0333C930's payment)
 }
 namespace wallet {
@@ -179,6 +179,8 @@ Result read(int64_t* cash);                                              // the 
 // Stash: the item's own quantity. Set accepts 0 (the game may then remove the emptied item, and Add needs one to exist).
 Result add(int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr, Bucket bucket = Bucket::Wallet);  // amount > 0
 Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, Bucket bucket = Bucket::Wallet);   // value >= 0 (at 0 the game may remove the item)
+struct Take { uint64_t item; int64_t qty; };  // a cash stack (the game's item record) and how much to take from it
+Result planSet(int64_t value, std::vector<Take>* plan, int64_t* before, Bucket bucket);  // what set() would take from which stack, without writing
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {

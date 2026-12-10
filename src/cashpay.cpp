@@ -92,18 +92,25 @@ bool pay(const Kind& k, uint32_t entryHash, int64_t amount) {
 }  // namespace
 
 bool supported() { return ready(); }
-// The game's "money spent" HUD message (03326550's sibling 033265B0, called at the end of the wallet commit's spent path
-// with the amount taken): shows the red "- $X". Only posts a UI message; the balance itself is changed elsewhere.
-bool showSpent(int64_t amount) {
-    if (amount <= 0 || !ready()) return false;
+// The game's own "remove N from this item stack" (01 14A4C0, what Menyoo's removals go through): builds a transaction of
+// class 06393C80 (params 066E4B30: definition 8F86DE4F, the item's 16-byte id, the quantity, the item type) and submits it,
+// so the game shows the red "- $X" with the account's icon. The 16-byte id is the item record's +0x20 (as 02EC0C50 passes it).
+bool removeStack(uint64_t item, int64_t qty) {
+    if (!item || qty <= 0 || !ready()) return false;
     __try {
-        static const uint8_t kSig[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8D, 0x44, 0x24, 0x20, 0x48, 0x89, 0x08};
-        if (memcmp(reinterpret_cast<void*>(g_base + 0x033265B0), kSig, sizeof kSig) != 0) return false;
-        reinterpret_cast<void(__fastcall*)(int64_t)>(g_base + 0x033265B0)(amount);
-        util::log("cash pay: spent message for $%lld", (long long)amount);
+        static const uint8_t kSig[] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x89, 0xCF};
+        if (memcmp(reinterpret_cast<void*>(g_base + 0x0114A4C0), kSig, sizeof kSig) != 0) { util::log("cash pay: unexpected code at 0114A4C0"); return false; }
+        const uint64_t mgr = reinterpret_cast<uint64_t(__fastcall*)()>(g_base + kManagerRva)();
+        if (!mgr) return false;
+        alignas(16) uint8_t id[16];
+        memcpy(id, reinterpret_cast<const void*>(item + 0x20), 16);
+        uint32_t handle = 0;
+        reinterpret_cast<void(__fastcall*)(uint64_t, uint32_t*, const void*, int64_t, uint32_t)>(g_base + 0x0114A4C0)(mgr, &handle, id, qty, 0x8F86DE4Fu);
+        util::log("cash pay: removal of %lld from stack %08X%08X submitted, handle %08X", (long long)qty,
+                  *reinterpret_cast<uint32_t*>(id + 12), *reinterpret_cast<uint32_t*>(id + 8), handle);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        util::log("cash pay: the spent message faulted");
+        util::log("cash pay: the game's removal faulted");
         return false;
     }
 }

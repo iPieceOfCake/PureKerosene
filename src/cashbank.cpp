@@ -69,7 +69,6 @@ int64_t current(Account a) {
 void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
     if (r == wallet::Result::Ok) {
         util::notify("%s: %s %s -> %s", kAccountName[a], what, money(before).c_str(), money(after).c_str());
-        if (a != Stash && after < before) cashpay::showSpent(before - after);  // the game's red "- $X", as Menyoo shows it
     } else if (r == wallet::Result::AtLimit) {
         util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str());
     } else {
@@ -100,10 +99,28 @@ void addTo(Account a, int64_t amount) {
     if (r == wallet::Result::Ok && after < before + amount) util::notify("%s holds at most %s here", kAccountName[a], money(cap(a)).c_str());
 }
 
+// Lowering BuckMe or pocket cash goes through the game's own removal from each cash stack (the red "- $X" with the account's
+// icon, as Menyoo shows it). False: not available, so the caller edits the balance directly.
+bool takeOut(Account a, int64_t target) {
+    if (a == Stash || !cashpay::supported()) return false;
+    std::vector<wallet::Take> plan;
+    int64_t before = 0;
+    if (wallet::planSet(target, &plan, &before, kBucket[a]) != wallet::Result::Ok || plan.empty()) return false;
+    int64_t taken = 0;
+    for (const auto& t : plan) {
+        if (!cashpay::removeStack(t.item, t.qty)) break;
+        taken += t.qty;
+    }
+    if (taken == 0) return false;
+    util::notify("%s: %s taken out", kAccountName[a], money(taken).c_str());
+    return true;
+}
+
 void removeFrom(Account a, int64_t amount) {
     const int64_t now = current(a);
     if (now <= 0) return util::notify("%s is empty", kAccountName[a]);
     const int64_t target = std::max<int64_t>(0, now - amount);  // 0 is allowed: the game may then delete the emptied item
+    if (takeOut(a, target)) return;
     int64_t before = 0, after = 0;
     report(a, wallet::set(target, &before, &after, kBucket[a]), before, after, "removed");
 }
@@ -112,6 +129,7 @@ void setTo(Account a, int64_t value) {
     if (a != Stash) {
         const int64_t target = std::max<int64_t>(0, std::min(value, cap(a))), now = current(a);
         if (target > now && payInto(a, target - now)) return;  // raising it: pay the difference
+        if (target < now && takeOut(a, target)) return;        // lowering it: the game's own removal
     }
     int64_t before = 0, after = 0;
     report(a, wallet::set(std::max<int64_t>(0, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
@@ -167,8 +185,8 @@ void section(ui::Menu& m, const char* title) {
 void build(ui::Menu& m) {
     std::string why;
     const bool ok = wallet::supported(&why);
-    const std::string note = ok ? " Game build 1.0.2.1 only. Adding to BuckMe or pocket cash is paid by the game itself (BuckMe: a payment "
-                                  "from Unknown; pocket cash: the cash sound), shown on the HUD at once. Removing edits the balance directly."
+    const std::string note = ok ? " Game build 1.0.2.1 only. Changes to BuckMe and pocket cash go through the game itself (adding: a payment "
+                                  "from Unknown or the cash sound; removing: the red minus), shown on the HUD at once."
                                 : " Not available: " + why + ".";
     section(m, "LIVE STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); }).exp();

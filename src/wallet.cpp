@@ -235,7 +235,7 @@ Result faulted(const char* where) {
 
 // Add `v` to a bucket (absolute = false) or make it exactly `v` (absolute = true). `before` / `after` are what the game's own getter
 // reports (cash for the wallet, bank for BuckMe, whose total counts every bank stack); the wallet is held to kWalletCap, bank to kBuckMeCap.
-Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_t* afterOut) {
+Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_t* afterOut, std::vector<Take>* plan = nullptr) {
     if (g_faulted) return Result::Faulted;
     if (!check()) return Result::Unsupported;
     if (v < 0 || (v == 0 && !absolute)) return Result::Invalid;  // Set may ask for 0 (the game may then delete the emptied item: Add needs a cash item to exist)
@@ -293,6 +293,12 @@ Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_
             if (take > 0) { nq[k] -= take; cut -= take; }
         }
         if (cut > 0) return Result::Invalid;
+    }
+    if (plan) {  // plan only: which stacks lose how much, for the game's own removal (cashpay::removeStack)
+        for (uint32_t k = 0; k < scan.count; ++k)
+            if (nq[k] < q[k]) plan->push_back({scan.items[k], q[k] - nq[k]});
+        if (afterOut) *afterOut = target;
+        return Result::Ok;
     }
     for (uint32_t k = 0; k < scan.count; ++k) {
         if (nq[k] == q[k]) continue;
@@ -405,6 +411,7 @@ Result balances(int64_t out[4]) {
 
 Result add(int64_t amount, int64_t* before, int64_t* after, Bucket bucket) { return apply(bucket, false, amount, before, after); }
 Result set(int64_t value, int64_t* before, int64_t* after, Bucket bucket) { return apply(bucket, true, value, before, after); }
+Result planSet(int64_t value, std::vector<Take>* plan, int64_t* before, Bucket bucket) { return apply(bucket, true, value, before, nullptr, plan); }
 
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
@@ -417,6 +424,7 @@ Result balances(int64_t*) { return Result::Unsupported; }
 Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 Result set(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
+Result planSet(int64_t, std::vector<Take>*, int64_t*, Bucket) { return Result::Unsupported; }
 #endif
 
 
