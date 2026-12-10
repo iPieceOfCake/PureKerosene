@@ -160,6 +160,7 @@ void build(ui::Menu& m) {
     }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
     m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
+    m.action("Probe Cash Notice (Diagnostic)", "Read-only: writes what the game would see to ViceHook.log.", [] { wallet::probeNotice(); util::notify("Probe written to the log"); });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
              "brings it back down to the limit.", [] { repairCaps(); });

@@ -160,6 +160,7 @@ constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
+void probeNotice();  // diagnostic, read-only: logs what the game's cash-notice code would see on the player entity
 Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);  // diagnostic: every cash stack of the currency container with this name hash (Invalid: no such container)
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter
