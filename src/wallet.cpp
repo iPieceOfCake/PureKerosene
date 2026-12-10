@@ -285,6 +285,7 @@ Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_
     int64_t delta = target - now;
     if (delta >= 0 || isWallet) {
         nq[0] = qty + delta;
+        if (target == 0 && nq[0] < 0) nq[0] = 0;  // asked for 0: empty it, never below
         if (nq[0] < (target == 0 ? 0 : 1)) return Result::Invalid;  // takes away more than it holds (or empties it when 0 wasn't asked for)
     } else {
         int64_t cut = -delta;
@@ -292,7 +293,9 @@ Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_
             const int64_t take = std::min(nq[k] - (target == 0 ? 0 : 1), cut);
             if (take > 0) { nq[k] -= take; cut -= take; }
         }
-        if (cut > 0) return Result::Invalid;
+        // Asked for 0: every stack is emptied. What the game's getter counts beyond the stacks (`extra`) isn't in any stack,
+        // so it can't be taken; that is no reason to refuse.
+        if (cut > 0 && target != 0) return Result::Invalid;
     }
     if (plan) {  // plan only: which stacks lose how much, for the game's own removal (cashpay::removeStack)
         for (uint32_t k = 0; k < scan.count; ++k)
