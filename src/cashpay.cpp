@@ -92,6 +92,21 @@ bool pay(const Kind& k, uint32_t entryHash, int64_t amount) {
 }  // namespace
 
 bool supported() { return ready(); }
+// The game's "money spent" HUD message (03326550's sibling 033265B0, called at the end of the wallet commit's spent path
+// with the amount taken): shows the red "- $X". Only posts a UI message; the balance itself is changed elsewhere.
+bool showSpent(int64_t amount) {
+    if (amount <= 0 || !ready()) return false;
+    __try {
+        static const uint8_t kSig[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8D, 0x44, 0x24, 0x20, 0x48, 0x89, 0x08};
+        if (memcmp(reinterpret_cast<void*>(g_base + 0x033265B0), kSig, sizeof kSig) != 0) return false;
+        reinterpret_cast<void(__fastcall*)(int64_t)>(g_base + 0x033265B0)(amount);
+        util::log("cash pay: spent message for $%lld", (long long)amount);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        util::log("cash pay: the spent message faulted");
+        return false;
+    }
+}
 bool buckMe(int64_t amount) { return pay(kBuckMe, kBankEntry, amount); }
 bool pocket(int64_t amount) { return pay(kPocket, kBankEntry, amount); }
 }  // namespace cashpay

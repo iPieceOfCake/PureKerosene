@@ -69,6 +69,7 @@ int64_t current(Account a) {
 void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
     if (r == wallet::Result::Ok) {
         util::notify("%s: %s %s -> %s", kAccountName[a], what, money(before).c_str(), money(after).c_str());
+        if (a != Stash && after < before) cashpay::showSpent(before - after);  // the game's red "- $X", as Menyoo shows it
     } else if (r == wallet::Result::AtLimit) {
         util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str());
     } else {

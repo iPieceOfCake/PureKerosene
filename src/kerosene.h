@@ -161,6 +161,7 @@ void set(bool on);
 namespace cashpay {
 bool supported();
 bool buckMe(int64_t amount);      // amount > 0; larger than $16,000,000 goes as several payments
+bool showSpent(int64_t amount);  // the game's red "- $X" on the HUD (message only)
 bool pocket(int64_t amount);      // pocket cash, the game's "give this character cash" (0333C930's payment)
 }
 namespace wallet {
