@@ -1778,10 +1778,11 @@ namespace {
 std::atomic<double> g_lastTick{0};
 // The render thread drives the menu while it is open and the game's scripts run (a paused game is the pause thread's),
 // except during text entry and key capture, which stay on the script thread.
-bool renderOwns(double now) {
-    return settings.smoothMenu && gfx::drawing() && g_open && !g_text.active && !g_capturing && !g_onPauseThread &&
-           now - g_lastTick.load() < 0.25;
+bool renderDraws(double now) {  // the render thread draws the menu: open, or fading out after closing
+    return settings.smoothMenu && gfx::drawing() && (g_open || g_fade > 0.001f) && !g_text.active && !g_capturing &&
+           !g_onPauseThread && now - g_lastTick.load() < 0.25;
 }
+bool renderOwns(double now) { return renderDraws(now) && g_open; }  // ... and takes its input (only while open)
 // value() of the rows around what is on screen, for the render thread (value() may call the game).
 void cacheValues() {
     if (g_nav.empty()) return;
@@ -1801,15 +1802,17 @@ void renderFrame() {
     s_last = now;
     std::unique_lock<std::recursive_mutex> lk(g_uiMx, std::try_to_lock);
     if (!lk.owns_lock()) return;  // the script thread is changing the menu: the last frame is drawn again
-    if (!renderOwns(now)) {
+    if (!renderDraws(now)) {
         gfx::begin(1);  // nothing of ours on top
         gfx::end();
         return;
     }
     tl_render = true;
-    updateInput(now);
-    if (g_btn[B_TOGGLE].pressed) close();
-    else navigate();
+    if (renderOwns(now)) {
+        updateInput(now);
+        if (g_btn[B_TOGGLE].pressed) close();
+        else navigate();
+    }
     gfx::begin(1);
     animateAndDraw(now, dt);
     gfx::end();
@@ -1843,7 +1846,7 @@ void tick(double now, float dt) {
         else g_blockLinger = false;
     }
 
-    animateAndDraw(now, dt);
+    if (!renderDraws(now)) animateAndDraw(now, dt);  // the render thread draws the fade-out after closing
     if (g_open && settings.smoothMenu && gfx::drawing()) cacheValues();  // ready for the render thread's first frame
 }
 
