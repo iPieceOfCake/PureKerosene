@@ -96,7 +96,7 @@ std::string g_why;
 }  // namespace
 
 // ---- the game: its calls, one function each (the simulator has its own versions further down) -----------------------
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && (defined(_MSC_VER) || defined(__clang__))  // Zig (clang, MinGW) builds it too: __try needs -fms-extensions
 namespace {
 constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kResolveRva = 0x0526E340, kModelRva = 0x000BF810, kLookRva = 0x05B56080, kRecordRva = 0x02778940,

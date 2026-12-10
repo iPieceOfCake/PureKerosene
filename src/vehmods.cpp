@@ -13,7 +13,7 @@
 
 namespace vmods {
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && (defined(_MSC_VER) || defined(__clang__))  // Zig (clang, MinGW) builds it too: __try needs -fms-extensions
 namespace {
 constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kEntityResolveRva = 0x007BA630;  // entity* (const guid16*)

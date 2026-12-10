@@ -163,7 +163,7 @@ std::string name(uint32_t h) {
     return util::fmt("%08X", h);
 }
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && (defined(_MSC_VER) || defined(__clang__))  // Zig (clang, MinGW) builds it too: __try needs -fms-extensions
 namespace {
 constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kResolveRva = 0x0526E340, kMetaRva = 0x00FE83B0, kRemoveRva = 0x027AB720;

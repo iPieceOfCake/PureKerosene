@@ -35,7 +35,7 @@ double g_nextLock = 0;
 struct Fields { int high = 0, low = 0; uint8_t blocked = 0; };
 int gradeOf(int points) { return points < 21 ? 0 : points < 61 ? 1 : points < 86 ? 2 : 3; }
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && (defined(_MSC_VER) || defined(__clang__))  // Zig (clang, MinGW) builds it too: __try needs -fms-extensions
 bool peek(uintptr_t a, void* out, size_t n) {
     __try {
         memcpy(out, reinterpret_cast<const void*>(a), n);
