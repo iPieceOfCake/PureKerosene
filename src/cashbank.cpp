@@ -3,7 +3,6 @@
 //   Pocket Cash        the wallet bucket (the game caps it at $20,000)
 //   BuckMe Checking    the game's bank balance (every stack of the bank bucket): the number on the HUD and in the BuckMe app
 //   Family Savings     the BuckMe app's savings goal: its own container, PATHSET_PLAYER_CURRENCY_BANK_SAVINGS; shown only
-//   Safe / Stash Bag   the stash bucket
 #include "kerosene.h"
 #include <algorithm>
 #include <cctype>
@@ -11,9 +10,9 @@
 namespace cashbank {
 namespace {
 
-enum Account { Pocket = 0, Checking = 1, Stash = 2, AccountCount };
-const char* kAccountName[AccountCount] = {"Pocket Cash", "BuckMe Checking", "Safe / Stash Bag"};
-const wallet::Bucket kBucket[AccountCount] = {wallet::Bucket::Wallet, wallet::Bucket::Bank, wallet::Bucket::Stash};
+enum Account { Pocket = 0, Checking = 1, AccountCount };
+const char* kAccountName[AccountCount] = {"Pocket Cash", "BuckMe Checking"};
+const wallet::Bucket kBucket[AccountCount] = {wallet::Bucket::Wallet, wallet::Bucket::Bank};
 int g_account = Pocket;
 
 std::string money(int64_t v) {
@@ -25,17 +24,10 @@ std::string money(int64_t v) {
     return (v < 0 ? "-$" : "$") + out;
 }
 
-struct Balances { bool ok = false; int64_t pocket = 0, checking = 0, stash = 0, total = 0, family = -1; };
+struct Balances { bool ok = false; int64_t pocket = 0, checking = 0, total = 0, family = -1; };
 Balances g_bal;
 double g_nextRead = 0;
 uint32_t g_familyHash = 0x54A4FBDBu;  // PATHSET_PLAYER_CURRENCY_BANK_SAVINGS: the BuckMe app's Family Savings (found in game, stacks 5000 + 95000 = 100,000)
-
-uint32_t joaat(const std::string& s) {
-    uint32_t h = 0;
-    for (char c : s) { h += uint32_t((c >= 'A' && c <= 'Z') ? c + 32 : c); h += h << 10; h ^= h >> 6; }
-    h += h << 3; h ^= h >> 11; h += h << 15;
-    return h;
-}
 
 int64_t sumOf(const std::vector<int64_t>& v) {
     int64_t t = 0;
@@ -51,7 +43,7 @@ const Balances& balances(bool force = false) {
     Balances b;
     if (wallet::balances(all) == wallet::Result::Ok) {
         b.ok = true;
-        b.pocket = all[0]; b.checking = all[1]; b.stash = all[2]; b.total = all[3];
+        b.pocket = all[0]; b.checking = all[1]; b.total = all[3];
         std::vector<int64_t> st;
         if (g_familyHash && wallet::probe(g_familyHash, &st) == wallet::Result::Ok) b.family = sumOf(st);
     }
@@ -59,11 +51,11 @@ const Balances& balances(bool force = false) {
     return g_bal;
 }
 
-int64_t cap(Account a) { return a == Pocket ? wallet::kWalletCap : a == Checking ? wallet::kBuckMeCap : wallet::kBuckMeCap; }
+int64_t cap(Account a) { return a == Pocket ? wallet::kWalletCap : wallet::kBuckMeCap; }
 
 int64_t current(Account a) {
     const Balances& b = balances(true);
-    return a == Pocket ? b.pocket : a == Checking ? b.checking : b.stash;
+    return a == Pocket ? b.pocket : b.checking;
 }
 
 void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
@@ -89,7 +81,7 @@ int64_t addLimit(Account a) {
 }
 
 bool payInto(Account a, int64_t amount) {
-    if (a == Stash || !cashpay::supported()) return false;
+    if (!cashpay::supported()) return false;
     const int64_t pay = std::min(amount, addLimit(a));
     if (pay <= 0) return true;
     if (!(a == Checking ? cashpay::buckMe(pay) : cashpay::pocket(pay))) return false;
@@ -109,7 +101,7 @@ void addTo(Account a, int64_t amount) {
 // Lowering BuckMe or pocket cash goes through the game's own removal from each cash stack (the red "- $X" with the account's
 // icon, as Menyoo shows it). False: not available, so the caller edits the balance directly.
 bool takeOut(Account a, int64_t target) {
-    if (a == Stash || !cashpay::supported()) return false;
+    if (!cashpay::supported()) return false;
     std::vector<wallet::Take> plan;
     int64_t before = 0;
     if (wallet::planSet(target, &plan, &before, kBucket[a]) != wallet::Result::Ok || plan.empty()) return false;
@@ -133,13 +125,11 @@ void removeFrom(Account a, int64_t amount) {
 }
 
 void setTo(Account a, int64_t value) {
-    if (a != Stash) {
-        const int64_t target = std::max<int64_t>(0, std::min(value, cap(a))), now = current(a);
-        if (target > now && payInto(a, target - now)) return;  // raising it: pay the difference
-        if (target < now && takeOut(a, target)) return;        // lowering it: the game's own removal
-    }
+    const int64_t target = std::max<int64_t>(0, std::min(value, cap(a))), now = current(a);
+    if (target > now && payInto(a, target - now)) return;  // raising it: pay the difference
+    if (target < now && takeOut(a, target)) return;        // lowering it: the game's own removal
     int64_t before = 0, after = 0;
-    report(a, wallet::set(std::max<int64_t>(0, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
+    report(a, wallet::set(target, &before, &after, kBucket[a]), before, after, "set");
 }
 
 bool parseMoney(const std::string& s, int64_t* out) {
@@ -182,7 +172,7 @@ void repairCaps() {
     balances(true);
 }
 
-const int64_t kAdd[] = {1000, 10000};  // larger amounts: Set Exact Cash... / Remove Custom Cash...
+const int64_t kAdd[] = {1000, 10000};  // other amounts: Add Custom Cash... / Remove Custom Cash...
 
 void section(ui::Menu& m, const char* title) {
     m.info(std::string("--  ") + title + "  --", "", [] { return std::string(); });
@@ -194,11 +184,10 @@ void build(ui::Menu& m) {
     const std::string note = ok ? " Game build 1.0.2.1 only. Changes to BuckMe and pocket cash go through the game itself (adding: a payment "
                                   "from Unknown or the cash sound; removing: the red minus), shown on the HUD at once."
                                 : " Not available: " + why + ".";
-    wallet::probeLimits();  // once a session, read-only: where the game keeps the account limits
     section(m, "STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); });
     m.info("BuckMe Checking", "Your BuckMe checking account: the number on the HUD and at the top of the BuckMe app.", [] { const auto& b = balances(); return b.ok ? money(b.checking) : std::string("n/a"); });
-    m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).bold();
+    m.info("Total Net Cash", "The game's own total of your money.", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).bold();
     m.info("Family Savings", "The savings goal in the BuckMe app. Shown only: it can't be added to or removed here.", [] {
         const auto& b = balances();
         return !b.ok ? std::string("n/a") : b.family >= 0 ? money(b.family) : std::string("n/a");

@@ -174,7 +174,6 @@ bool supported(std::string* why = nullptr);
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
 Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);
 int64_t bankLimit();   // BuckMe's limit on this save, read live (the most one payment can be); 0 if unknown
-void probeLimits();     // diagnostic, read-only: logs where 20,000 / 100,000 / 1,000,000 sit in the currency definitions (once a session)  // diagnostic: every cash stack of the currency container with this name hash (Invalid: no such container)
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter
 // Wallet: capped at kWalletCap (a larger amount is cut to it). Bank (BuckMe): the game's whole bank balance, up to kBuckMeCap; Set lowers other bank stacks (savings) if needed.
