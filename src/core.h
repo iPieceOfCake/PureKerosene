@@ -168,6 +168,7 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
+    mutable std::string vcache;          // value() as of the last script tick (what the smooth menu draws)
     std::string bindId;                  // Action rows: "<page>|<label>", the key a player can bind to it
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
@@ -251,6 +252,7 @@ struct Settings {
     bool muteInput = false;
     bool pauseMenu = false;  // EXP: the menu on the game's pause screen (pausemenu.cpp)
     bool dx12Menu = false;   // EXP: the menu drawn inside the game's DX12 frame (gfx.cpp), read at startup
+    bool smoothMenu = true;  // EXP: with Render In DX12, the open menu runs on the render thread (every frame)
     // Text & Font (Menu Settings > Text & Font)
     std::string font = "Segoe UI Semibold";  // the in-game renderer's font (ViceHook's overlay always uses its own)
     int textScale = 100;     // % of every text size
@@ -291,6 +293,7 @@ std::vector<std::string> padComboNames();  // "RB + Left", ... (settings.padComb
 std::string padComboName();                // the current one
 std::vector<std::string> fontNames();   // built-in Windows fonts, then any .ttf / .otf in Kerosene\fonts
 void applyFont();                       // hands settings.font to the in-game renderer
+void renderFrame();                     // the render thread's menu frame (gfx producer)
 int themeCount();
 std::string themeFile(int idx);           // "" for a built-in theme
 int themeByFile(const std::string& file); // -1 if that file isn't there

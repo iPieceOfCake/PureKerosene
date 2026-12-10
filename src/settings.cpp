@@ -92,6 +92,7 @@ void load() {
     s.muteInput = ini.geti("mute_input", s.muteInput) != 0;
     s.pauseMenu = ini.geti("pause_menu", s.pauseMenu) != 0;
     s.dx12Menu = ini.geti("dx12_menu", s.dx12Menu) != 0;
+    s.smoothMenu = ini.geti("smooth_menu", s.smoothMenu) != 0;
     s.font = util::trim(ini.get("menu_font", s.font));
     s.textScale = std::max(70, std::min(150, ini.geti("text_scale", s.textScale)));
     s.showExp = ini.geti("show_exp", s.showExp) != 0;
@@ -132,6 +133,7 @@ void save() {
     ini.seti("mute_input", s.muteInput);
     ini.seti("pause_menu", s.pauseMenu);
     ini.seti("dx12_menu", s.dx12Menu);
+    ini.seti("smooth_menu", s.smoothMenu);
     ini.set("menu_font", s.font);
     ini.seti("text_scale", s.textScale);
     ini.seti("show_exp", s.showExp);
@@ -216,6 +218,11 @@ int buildMenu() {
                     save();
                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
                 })
+        .exp()
+        .toggle("Smooth Menu", &s.smoothMenu,
+                "With Render In DX12: while the menu is open it runs at the game's frame rate (input, scrolling and the highlight on "
+                "the render thread) instead of the script's 30-45 ticks a second. Actions still run on the script thread, a moment "
+                "later; live values refresh at script speed. Off: the menu runs on the script thread as before.", persist)
         .exp();
 
     ui::get(maintM)
@@ -247,6 +254,7 @@ int buildMenu() {
             ui::settings.muteInput = keep.muteInput;
             ui::settings.pauseMenu = keep.pauseMenu;
             ui::settings.dx12Menu = keep.dx12Menu;
+            ui::settings.smoothMenu = keep.smoothMenu;
             ui::settings.language = keep.language;
             save();
             ui::applyFont();

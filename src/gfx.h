@@ -12,8 +12,9 @@ void start();       // DLL attach: installs the hooks if the setting is on
 void stop();        // DLL detach
 bool active();      // the hooks are on (the setting was on at startup)
 bool drawing();     // and frames are being drawn (the game has presented since)
-void begin();       // a frame from this thread starts
+void begin(int layer = 0);  // a frame from this thread starts (layer 1: the render thread's own, drawn on top)
 void end();         // ... and is handed to the renderer
+void setProducer(void (*fn)());  // called on the render thread before each frame (the smooth menu)
 bool recording();   // this thread is inside begin()/end()
 void rect(float x, float y, float w, float h, uint32_t rgba);
 void text(const char* utf8, float x, float y, float size, uint32_t rgba, int align);

@@ -1,6 +1,7 @@
 // Kerosene - notifications. Drawn by Kerosene itself (not ViceHook's corner bar) so they can be switched off, sized,
 // coloured and moved (Menu Settings > Notifications), and the bar is never wider than its text.
 #include "kerosene.h"
+#include <mutex>
 #include "pausedraw.h"
 #define drawRect pausedraw::rect
 #define drawText pausedraw::text
@@ -10,6 +11,7 @@ namespace toasts {
 namespace {
 struct Toast { std::string text; double born; };
 std::vector<Toast> g_toasts;  // oldest first
+std::mutex g_toastMx;           // notifications come from the script, pause and render threads
 constexpr size_t kMax = 5;
 
 const float kSizes[] = {0.014f, 0.018f, 0.022f, 0.028f, 0.036f};  // Micro, Small, Medium, Large, Huge
@@ -31,11 +33,13 @@ uint32_t mix(uint32_t c, float k, uint32_t a) {  // c darkened towards black by 
 
 void push(const char* text) {
     if (!ui::settings.toastOn || !text || !*text) return;
+    std::lock_guard<std::mutex> lk(g_toastMx);
     if (g_toasts.size() >= kMax) g_toasts.erase(g_toasts.begin());
     g_toasts.push_back({text, util::now()});
 }
 
 void draw() {
+    std::lock_guard<std::mutex> lk(g_toastMx);
     if (g_toasts.empty()) return;
     const double now = util::now();
     const double life = double(std::max(1, ui::settings.toastSeconds));

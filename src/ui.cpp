@@ -393,7 +393,14 @@ void clampScroll(Frame& f, int n) {
 }
 }  // namespace
 
+// The menu's state is shared with the render thread (smooth menu): structure changes (pages built, entered, left,
+// refreshed, created) and the script thread's whole menu tick hold this lock; the render thread only tries it (a frame
+// it can't get repeats its last one). Recursive: a page build may refresh or create.
+std::recursive_mutex g_uiMx;
+thread_local bool tl_render = false;  // this thread is the render thread, inside renderFrame()
+
 int create(const char* title, const char* image) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
     g_menus.emplace_back();
     g_menus.back().title = title ? title : "";
     g_menus.back().image = image ? image : "";
@@ -480,6 +487,7 @@ Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *t
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
 
 static void runRebuild(int id) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
     Menu& m = get(id);
     if (m.rebuild) {
         m.items.clear();
@@ -488,13 +496,25 @@ static void runRebuild(int id) {
 }
 
 void push(int id) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
     if (id < 0 || id >= int(g_menus.size())) return;
     runRebuild(id);
     g_nav.push_back({id, 0, 0});
     g_snap = true;
 }
+namespace { void runFn(const std::function<void()>& f); }  // defined with the pause thread's queue
 void pop() {
-    if (g_nav.size() > 1) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
+    if (g_nav.size() > 1 && tl_render) {
+        // render thread: back at once, the page's rebuild (which may call the game) on the script thread
+        g_nav.pop_back();
+        clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
+        g_snap = true;
+        const int m = g_nav.back().menu;
+        runFn([m] {
+            if (!g_nav.empty() && g_nav.back().menu == m) refresh();
+        });
+    } else if (g_nav.size() > 1) {
         g_nav.pop_back();
         runRebuild(g_nav.back().menu);
         clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
@@ -504,6 +524,7 @@ void pop() {
     }
 }
 void refresh() {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
     if (g_nav.empty()) return;
     runRebuild(g_nav.back().menu);
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
@@ -524,7 +545,7 @@ bool hidden() { return settings.cleanMode && !g_open; }
 // ---------------------------------------------------------------------------------------------
 namespace {
 bool g_down[256];
-int g_presses[256];       // presses since last frame (a tap shorter than a frame still counts)
+std::atomic<int> g_presses[256];  // presses since last frame (a tap shorter than a frame still counts)
 bool g_pressedNow[256];   // this frame's view
 bool g_usingPad = false;
 DWORD g_pollPressAt[256] = {};      // when the direct pad poll counted a press (GetTickCount)
@@ -842,8 +863,7 @@ static void updateInput(double now) {
     if (!gfx::active()) overlayWatch(now, isOpen());  // ViceHook's overlay is only used without Render In DX12
     pollPad();
     for (int k = 0; k < 256; ++k) {
-        g_pressedNow[k] = g_presses[k] > 0;
-        g_presses[k] = 0;
+        g_pressedNow[k] = g_presses[k].exchange(0) > 0;
     }
     // While the combo's first button is held, its second one is the menu toggle, not navigation.
     const PadCombo& combo = padCombo();
@@ -1171,7 +1191,7 @@ std::mutex g_defMx;
 std::vector<std::function<void()>> g_deferred;
 void runFn(const std::function<void()>& f) {
     if (!f) return;
-    if (g_onPauseThread) {
+    if (g_onPauseThread || tl_render) {
         std::lock_guard<std::mutex> lk(g_defMx);
         g_deferred.push_back(f);
         return;
@@ -1217,6 +1237,15 @@ void activate(Item& it) {
     case Type::Toggle: adjust(it, +1); break;
     case Type::Link:
         if (it.badge == Badge::NA) { gateExperimental(it); break; }
+        if (tl_render) {  // the page's build may call the game: entered on the script thread, a tick later
+            const auto fn = it.fn;
+            const int target = it.target;
+            runFn([fn, target] {
+                if (fn) fn();
+                push(target);
+            });
+            break;
+        }
         if (it.fn) runFn(it.fn);
         push(it.target);
         break;
@@ -1267,12 +1296,17 @@ void navigate() {
 // ---------------------------------------------------------------------------------------------
 //  Rendering
 // ---------------------------------------------------------------------------------------------
+// An item's right-hand text: on the render thread the copy cached at the last script tick (value() may call the game).
+std::string itemValue(const Item& it) {
+    if (!it.value) return std::string();
+    return tl_render ? it.vcache : it.value();
+}
 std::string valueText(const Item& it) {
     switch (it.type) {
     case Type::Int: return util::fmt(it.fmt ? it.fmt : "%d", *it.i);
     case Type::Float: return util::fmt(it.fmt ? it.fmt : "%.2f", *it.f);
     case Type::List: return it.opts.empty() ? "-" : i18n::tr(it.opts[size_t(*it.i) % it.opts.size()]);
-    default: return it.value ? it.value() : std::string();
+    default: return itemValue(it);
     }
 }
 float fraction(const Item& it) {
@@ -1336,7 +1370,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     case Type::Link: {
         text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
         end = right - PX(18);
-        std::string v = it.value ? it.value() : std::string();
+        std::string v = itemValue(it);
         if (!v.empty()) {
             text(v, end, cy, th::TextRow, th::TextMuted, 2);
             end -= estW(v, th::TextRow) + PX(8);
@@ -1345,7 +1379,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     }
     case Type::Action:
     case Type::Info: {
-        std::string v = it.value ? it.value() : std::string();
+        std::string v = itemValue(it);
         if (v.empty() && it.type == Type::Action && !it.bindId.empty()) {
             const int bk = boundKey(it.bindId);
             if (bk) v = "[" + bindKeyName(bk) + "]";
@@ -1739,9 +1773,62 @@ static void animateAndDraw(double now, float dt) {
     drawBindPrompt();
 }
 
+// ---- the smooth menu: with Render In DX12, the open menu runs on the render thread ----
+namespace {
+std::atomic<double> g_lastTick{0};
+// The render thread drives the menu while it is open and the game's scripts run (a paused game is the pause thread's),
+// except during text entry and key capture, which stay on the script thread.
+bool renderOwns(double now) {
+    return settings.smoothMenu && gfx::drawing() && g_open && !g_text.active && !g_capturing && !g_onPauseThread &&
+           now - g_lastTick.load() < 0.25;
+}
+// value() of the rows around what is on screen, for the render thread (value() may call the game).
+void cacheValues() {
+    if (g_nav.empty()) return;
+    const Frame& f = g_nav.back();
+    std::vector<Item>& items = get(f.menu).items;
+    const int n = int(items.size());
+    const int lo = std::max(0, f.top - th::MaxVisible), hi = std::min(n, f.top + th::MaxVisible * 2);
+    for (int i = lo; i < hi; ++i)
+        if (items[size_t(i)].value) items[size_t(i)].vcache = items[size_t(i)].value();
+}
+}  // namespace
+
+void renderFrame() {
+    static double s_last = 0;
+    const double now = util::now();
+    const float dt = float(std::min(0.1, std::max(0.0, now - s_last)));
+    s_last = now;
+    std::unique_lock<std::recursive_mutex> lk(g_uiMx, std::try_to_lock);
+    if (!lk.owns_lock()) return;  // the script thread is changing the menu: the last frame is drawn again
+    if (!renderOwns(now)) {
+        gfx::begin(1);  // nothing of ours on top
+        gfx::end();
+        return;
+    }
+    tl_render = true;
+    updateInput(now);
+    if (g_btn[B_TOGGLE].pressed) close();
+    else navigate();
+    gfx::begin(1);
+    animateAndDraw(now, dt);
+    gfx::end();
+    tl_render = false;
+}
+
 void tick(double now, float dt) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
+    static bool s_producer = false;
+    if (!s_producer) { gfx::setProducer(&renderFrame); s_producer = true; }
+    g_lastTick = now;
     bindsLoad();
     displayCaptureTick(now);
+    if (renderOwns(now)) {
+        // the render thread has the menu: keep the game's input blocked and its values fresh
+        blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+        cacheValues();
+        return;
+    }
     updateInput(now);
     captureTick(now);
 
@@ -1757,11 +1844,14 @@ void tick(double now, float dt) {
     }
 
     animateAndDraw(now, dt);
+    if (g_open && settings.smoothMenu && gfx::drawing()) cacheValues();  // ready for the render thread's first frame
 }
 
 
 // Pause thread only (pausemenu.cpp), while the game's scripts are stalled: the menu's input, navigation and drawing.
 void pauseFrame(double now, float dt) {
+    std::unique_lock<std::recursive_mutex> lk(g_uiMx, std::try_to_lock);
+    if (!lk.owns_lock()) return;  // the script thread is inside a menu change: next frame
     g_onPauseThread = true;
     // The keys come from the pause thread's own keyboard hook; they go through the same handler the script thread uses
     // (so key capture for hotkeys and binds works too).

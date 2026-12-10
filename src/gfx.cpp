@@ -38,11 +38,14 @@ struct Cmd {
     uint32_t rgba;
     std::string s;
 };
+// Two layers: 0 from the script thread (or the pause thread), 1 from the render thread itself (the smooth menu).
 thread_local std::vector<Cmd> tl_build;
 thread_local bool tl_in = false;
+thread_local int tl_layer = 0;
 std::mutex g_frameMx;
-std::vector<Cmd> g_ready;
-std::atomic<double> g_readyAt{0};
+std::vector<Cmd> g_ready[2];
+std::atomic<double> g_readyAt[2] = {{0}, {0}};
+void (*g_producer)() = nullptr;  // run on the render thread before each frame is drawn (ui::renderFrame)
 std::atomic<bool> g_active{false}, g_drawing{false};
 std::atomic<bool> g_starting{false};  // the setting is on and the hooks are being put on (start() to the end of setup())
 
@@ -471,6 +474,16 @@ double nowSec() {
     return double(c.QuadPart) / double(f.QuadPart);
 }
 
+// The smooth menu runs here; a fault in it turns it off (back to the script thread), not the renderer.
+void runProducer() {
+    __try {
+        g_producer();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_producer = nullptr;
+        util::log("gfx: the smooth menu faulted (%08lX): the menu goes back to the script thread", GetExceptionCode());
+    }
+}
+
 void render(IDXGISwapChain* sc) {
     if (g_failed) return;
     ID3D12CommandQueue* q = queueFor(sc);
@@ -483,11 +496,15 @@ void render(IDXGISwapChain* sc) {
     }
     if (sc != g_chain) return;
 
-    // the latest frame from the menu; a frame older than half a second is not drawn (nothing is running the menu)
+    // the render thread's own layer first (the smooth menu records into it here)
+    if (g_producer) runProducer();
+    // the latest frame of each layer; one older than half a second is not drawn (nothing is producing it)
     {
         std::lock_guard<std::mutex> lk(g_frameMx);
-        if (nowSec() - g_readyAt.load() > 0.5) g_draw.clear();
-        else g_draw = g_ready;
+        const double t = nowSec();
+        g_draw.clear();
+        for (int l = 0; l < 2; ++l)
+            if (t - g_readyAt[l].load() <= 0.5) g_draw.insert(g_draw.end(), g_ready[l].begin(), g_ready[l].end());
     }
     if (g_draw.empty()) return;
 
@@ -675,18 +692,20 @@ bool active() { return g_active.load() || g_starting.load(); }
 bool drawing() { return g_active.load() && g_drawing.load(); }
 bool recording() { return tl_in; }
 
-void begin() {
+void begin(int layer) {
     if (!drawing()) return;
     tl_build.clear();
+    tl_layer = layer == 1 ? 1 : 0;
     tl_in = true;
 }
 void end() {
     if (!tl_in) return;
     tl_in = false;
     std::lock_guard<std::mutex> lk(g_frameMx);
-    g_ready.swap(tl_build);
-    g_readyAt = nowSec();
+    g_ready[tl_layer].swap(tl_build);
+    g_readyAt[tl_layer] = nowSec();
 }
+void setProducer(void (*fn)()) { g_producer = fn; }
 
 void rect(float x, float y, float w, float h, uint32_t rgba) {
     if (tl_in && (rgba & 0xFF)) tl_build.push_back({0, 0, 0, x, y, w, h, 0, rgba, std::string()});
