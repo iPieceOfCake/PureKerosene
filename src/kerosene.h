@@ -152,6 +152,13 @@ void reset();
 }  // namespace player
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
+namespace cashnotice {
+extern bool g_enabled;
+void set(bool on);              // installs / removes the hook on the game's wallet-change function (off by default)
+bool installed();
+bool armed();                   // a real change has been seen, so the game's own notice can be replayed
+bool post(int64_t bank, int64_t cash);  // the game's notice for a gain: sound, +$ flash, counter
+}
 namespace wallet {
 enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };
 enum class Bucket { Wallet, Bank, Stash };  // the game's three money containers; BuckMe is one of Bank / Stash (research\cash\NOTES.md)

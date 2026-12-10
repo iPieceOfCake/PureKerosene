@@ -66,10 +66,17 @@ int64_t current(Account a) {
     return a == Pocket ? b.pocket : a == Checking ? b.checking : b.stash;
 }
 
+void announce(Account a, int64_t before, int64_t after) {
+    if (!cashnotice::g_enabled || after <= before) return;
+    if (a == Pocket) cashnotice::post(0, after - before);
+    else if (a == Checking) cashnotice::post(after - before, 0);
+}
+
 void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
     if (r == wallet::Result::Ok) {
         util::notify("%s: %s %s -> %s", kAccountName[a], what, money(before).c_str(), money(after).c_str());
-        if (a == Pocket) util::notify("The game's cash display catches up after your next purchase or shop visit");
+        announce(a, before, after);
+        if (a == Pocket && !cashnotice::armed()) util::notify("The game's cash display catches up after your next purchase or shop visit");
     } else if (r == wallet::Result::AtLimit) {
         util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str());
     } else {
@@ -160,6 +167,9 @@ void build(ui::Menu& m) {
     }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
     m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
+    m.toggle("Game Cash Notice (EXP)", &cashnotice::g_enabled, "Add plays the game's own cash notice: sound and instant counter. Pick up any cash once after switching it on.",
+             [] { cashnotice::set(cashnotice::g_enabled); });
+    m.info("Cash Notice Status", "Ready once the game has handled a real cash change.", [] { return std::string(cashnotice::armed() ? "ready" : cashnotice::installed() ? "pick up cash once" : "off"); });
     m.action("Probe Cash Notice (Diagnostic)", "Read-only: writes what the game would see to ViceHook.log.", [] { wallet::probeNotice(); util::notify("Probe written to the log"); });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
