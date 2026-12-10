@@ -172,14 +172,16 @@ void build(ui::Menu& m) {
     m.info("Cash Notice Status", "Ready once the game has handled a real cash change.", [] { return std::string(cashnotice::armed() ? "ready" : cashnotice::installed() ? "pick up cash once" : "off"); });
     m.list("Cash Notice Variant", &cashnotice::g_variant, {"Learned From Pickup", "No Source", "No Source, Id 0"},
            "Test only: how Add's cash notice describes where the money came from.");
-    m.list("Game Payment Flags", &cashnotice::g_payFlags, {"04", "84", "02", "00"}, "Test only: the flags passed to the game's payment.");
-    m.list("Game Payment Target", &cashnotice::g_payTarget, {"Default", "Wallet Bucket"}, "Test only: the payment's +0x18 field.");
-    m.action("Test: Game Payment $1,000", "Asks the game itself to pay you $1,000 the way a real BuckMe payment does. Experimental.", [] {
+    m.info("Real Payment Kept", "A real BuckMe payment seen with the hook on (needed by the two tests below).", [] { return std::string(cashnotice::haveTemplate() ? "yes" : "no"); });
+    m.action("Test: Replay Last Real Payment", "Asks the game to repeat the last real BuckMe payment exactly. Experimental.", [] {
         balances(true);
-        const int64_t before = balances().checking, pocket = balances().pocket;
-        const bool ok = cashnotice::gamePayment(1000);
-        util::notify(ok ? "Payment submitted: watch the HUD and BuckMe" : "Payment not submitted (see the log)");
-        util::log("cash pay: before: BuckMe %lld, pocket %lld", (long long)before, (long long)pocket);
+        util::log("cash pay: before: BuckMe %lld, pocket %lld", (long long)balances().checking, (long long)balances().pocket);
+        util::notify(cashnotice::replayPayment(0) ? "Replay submitted: watch the HUD and BuckMe" : "No real payment kept yet (see the log)");
+    });
+    m.action("Test: Replay Payment As $1,000", "The same, with the amount changed to $1,000. Experimental.", [] {
+        balances(true);
+        util::log("cash pay: before: BuckMe %lld, pocket %lld", (long long)balances().checking, (long long)balances().pocket);
+        util::notify(cashnotice::replayPayment(1000) ? "Replay submitted: watch the HUD and BuckMe" : "No real payment kept yet (see the log)");
     });
     m.action("Log Balances", "Writes the live balances to the log (to see what the test payment did).", [] {
         balances(true);

@@ -160,7 +160,9 @@ bool installed();
 bool armed();                   // a real change has been seen, so the game's own notice can be replayed
 bool post(int64_t bank, int64_t cash);
 extern int g_payFlags, g_payTarget;
-bool gamePayment(int64_t amount);  // test: the game's own BuckMe payment transaction  // the game's notice for a gain: sound, +$ flash, counter
+bool gamePayment(int64_t amount);
+bool haveTemplate();
+bool replayPayment(int64_t amount);  // test: replays the last real BuckMe payment (amount 0: unchanged)  // test: the game's own BuckMe payment transaction  // the game's notice for a gain: sound, +$ flash, counter
 }
 namespace wallet {
 enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };

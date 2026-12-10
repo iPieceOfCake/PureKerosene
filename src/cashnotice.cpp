@@ -35,6 +35,37 @@ volatile uint32_t g_type = 0, g_id = 0, g_mask = 0x1FFFF, g_seen = 0;
 volatile uint8_t g_flag = 0;
 typedef void(__fastcall* PostFn)(uint32_t type, int64_t bank, int64_t cash, uint32_t id, uint8_t flag, uint32_t mask);
 
+// A real BuckMe payment's parameters (the transaction object keeps a copy at +0x150: +0x158..+0x16F = params +8..+0x1F,
+// +0x170/+0x174/+0x178 = list of 12-byte entries, +0x180/+0x184/+0x188 = list of u32).
+struct PayTemplate {
+    uint8_t head[0x18];      // params +8 .. +0x1F
+    uint32_t n1, n2;
+    uint8_t e1[4][12];
+    uint32_t e2[4];
+};
+PayTemplate g_tpl;
+volatile bool g_haveTpl = false;
+
+void capturePayment(uint64_t obj) {
+    PayTemplate t = {};
+    memcpy(t.head, reinterpret_cast<const void*>(obj + 0x158), sizeof t.head);
+    t.n1 = *reinterpret_cast<const uint32_t*>(obj + 0x174);
+    t.n2 = *reinterpret_cast<const uint32_t*>(obj + 0x184);
+    if (t.n1 > 4 || t.n2 > 4) { util::log("cash pay: real payment has %u/%u entries, not kept", t.n1, t.n2); return; }
+    if (t.n1) memcpy(t.e1, *reinterpret_cast<void* const*>(obj + 0x178), t.n1 * 12);
+    if (t.n2) memcpy(t.e2, *reinterpret_cast<void* const*>(obj + 0x188), t.n2 * 4);
+    g_tpl = t;
+    g_haveTpl = true;
+    char hx[400]; int hl = 0;
+    for (int k = 0; k < 0x18; k += 4) hl += snprintf(hx + hl, sizeof hx - hl, " %08X", *reinterpret_cast<const uint32_t*>(t.head + k));
+    hl += snprintf(hx + hl, sizeof hx - hl, " | list1:");
+    for (uint32_t i = 0; i < t.n1; i++)
+        for (int k = 0; k < 12; k += 4) hl += snprintf(hx + hl, sizeof hx - hl, " %08X", *reinterpret_cast<const uint32_t*>(t.e1[i] + k));
+    hl += snprintf(hx + hl, sizeof hx - hl, " | list2:");
+    for (uint32_t i = 0; i < t.n2; i++) hl += snprintf(hx + hl, sizeof hx - hl, " %08X", t.e2[i]);
+    util::log("cash pay: kept a real payment:%s", hx);
+}
+
 void __fastcall detour(void* record) {
     __try {
         const uint64_t obj = *reinterpret_cast<const uint64_t*>(reinterpret_cast<uint8_t*>(record) + 0x28);
@@ -79,6 +110,7 @@ void __fastcall detour(void* record) {
                     util::log("cash notice: change #%d list:%s", logged, hx);
                 }
             }
+            if (vt - reinterpret_cast<uint64_t>(getGameBase()) == 0x06394160ull) capturePayment(obj);
             if (desc && (bankD > 0 || cashD > 0)) {
                 g_type = *reinterpret_cast<const uint32_t*>(desc + 0x10);
                 g_id = *reinterpret_cast<const uint32_t*>(obj + 0x118);
@@ -222,6 +254,41 @@ bool gamePayment(int64_t amount) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         util::log("cash pay: faulted");
+        return false;
+    }
+}
+
+bool haveTemplate() { return g_haveTpl; }
+
+// Replays the last real BuckMe payment through the game's own create-and-submit (01BDFA40), optionally with the
+// 8 bytes after the first list entry's hash set to `amount` (where the amount is expected to be).
+bool replayPayment(int64_t amount) {
+    const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+    if (!base || !g_haveTpl) return false;
+    __try {
+        static const uint8_t kSig[] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x4D, 0x89, 0xCE};
+        if (memcmp(reinterpret_cast<void*>(base + 0x01BDFA40), kSig, sizeof kSig) != 0) { util::log("cash pay: unexpected code at 01BDFA40"); return false; }
+        const uint64_t mgr = reinterpret_cast<uint64_t(__fastcall*)()>(base + 0x02EDE700)();
+        if (!mgr) { util::log("cash pay: no inventory manager"); return false; }
+        PayTemplate t = g_tpl;
+        if (amount > 0 && t.n1) memcpy(t.e1[0] + 4, &amount, 8);
+        alignas(16) uint8_t p[0x40] = {};
+        *reinterpret_cast<uint64_t*>(p) = base + 0x0670ED20;
+        memcpy(p + 8, t.head, sizeof t.head);
+        *reinterpret_cast<uint32_t*>(p + 0x20) = t.n1;
+        *reinterpret_cast<uint32_t*>(p + 0x24) = t.n1;
+        *reinterpret_cast<void**>(p + 0x28) = t.n1 ? t.e1 : nullptr;
+        *reinterpret_cast<uint32_t*>(p + 0x30) = t.n2;
+        *reinterpret_cast<uint32_t*>(p + 0x34) = t.n2;
+        *reinterpret_cast<void**>(p + 0x38) = t.n2 ? t.e2 : nullptr;
+        uint32_t handle = 0;
+        uint8_t flags = 0;
+        reinterpret_cast<void(__fastcall*)(uint64_t, uint32_t*, void*, uint8_t*)>(base + 0x01BDFA40)(mgr, &handle, p, &flags);
+        util::log("cash pay: replayed the real payment%s (amount field %lld), handle %08X", amount > 0 ? " with a new amount" : "",
+                  (long long)amount, handle);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        util::log("cash pay: replay faulted");
         return false;
     }
 }
