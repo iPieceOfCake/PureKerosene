@@ -398,6 +398,10 @@ void clampScroll(Frame& f, int n) {
 // it can't get repeats its last one). Recursive: a page build may refresh or create.
 std::recursive_mutex g_uiMx;
 thread_local bool tl_render = false;  // this thread is the render thread, inside renderFrame()
+thread_local bool tl_pause = false;   // this thread is the pause thread, inside pauseFrame()
+// Threads that must never call the game: the render thread, and the pause thread (the game is stopped mid-frame there;
+// its inventory and natives aren't safe to touch from another thread, 2026-12-10 freeze).
+inline bool offGame() { return tl_render || tl_pause; }
 
 int create(const char* title, const char* image) {
     std::lock_guard<std::recursive_mutex> lk(g_uiMx);
@@ -496,18 +500,27 @@ static void runRebuild(int id) {
     }
 }
 
+namespace { void runFn(const std::function<void()>& f); }  // defined with the pause thread's queue
 void push(int id) {
     std::lock_guard<std::recursive_mutex> lk(g_uiMx);
     if (id < 0 || id >= int(g_menus.size())) return;
+    if (offGame() && get(id).rebuild) {
+        // pause thread: in at once with the page as last built; its rebuild (which may call the game) waits for the script thread
+        g_nav.push_back({id, 0, 0});
+        g_snap = true;
+        runFn([id] {
+            if (!g_nav.empty() && g_nav.back().menu == id) refresh();
+        });
+        return;
+    }
     runRebuild(id);
     g_nav.push_back({id, 0, 0});
     g_snap = true;
 }
-namespace { void runFn(const std::function<void()>& f); }  // defined with the pause thread's queue
 void pop() {
     std::lock_guard<std::recursive_mutex> lk(g_uiMx);
-    if (g_nav.size() > 1 && tl_render) {
-        // render thread: back at once, the page's rebuild (which may call the game) on the script thread
+    if (g_nav.size() > 1 && offGame()) {
+        // render or pause thread: back at once, the page's rebuild (which may call the game) on the script thread
         g_nav.pop_back();
         clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
         g_snap = true;
@@ -532,6 +545,7 @@ void refresh() {
 }
 void open() {
     if (g_nav.empty()) push(0);
+    else if (offGame()) runFn([] { if (g_open) refresh(); });  // the rebuild may call the game: on the script thread
     else refresh();
     g_open = true;
     reloadThemes();  // pick up theme files added while the menu was closed
@@ -956,7 +970,8 @@ void textInputFrame() {
             g_text.active = false;
             std::string v = util::trim(g_text.value);
             auto cb = std::move(g_text.done);
-            if (cb) cb(v);
+            if (cb && offGame()) runFn([cb, v] { cb(v); });  // what it does may call the game: on the script thread
+            else if (cb) cb(v);
             return;
         }
         if (vk == VK_ESCAPE || vk == VK_GAMEPAD_B) {
@@ -1302,7 +1317,9 @@ void navigate() {
 // An item's right-hand text: on the render thread the copy cached at the last script tick (value() may call the game).
 std::string itemValue(const Item& it) {
     if (!it.value) return std::string();
-    return tl_render ? it.vcache : it.value();
+    if (offGame()) return it.vcache;
+    it.vcache = it.value();  // kept for the render and pause threads
+    return it.vcache;
 }
 std::string valueText(const Item& it) {
     switch (it.type) {
@@ -1861,6 +1878,7 @@ void pauseFrame(double now, float dt) {
     std::unique_lock<std::recursive_mutex> lk(g_uiMx, std::try_to_lock);
     if (!lk.owns_lock()) return;  // the script thread is inside a menu change: next frame
     g_onPauseThread = true;
+    tl_pause = true;
     // The keys come from the pause thread's own keyboard hook; they go through the same handler the script thread uses
     // (so key capture for hotkeys and binds works too).
     static bool s_prev[256];
@@ -1895,6 +1913,7 @@ void pauseFrame(double now, float dt) {
     static double s_nextLog = 0;
     if (now >= s_nextLog) { s_nextLog = now + 2.0; util::log("pause menu: frame (open %d, fade %.2f, pad %d)", g_open ? 1 : 0, g_fade, g_usingPad ? 1 : 0); }
     g_onPauseThread = false;
+    tl_pause = false;
 }
 
 void drainDeferred() {

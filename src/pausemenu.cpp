@@ -1,7 +1,8 @@
 // EXPERIMENTAL: the menu on the game's pause screen. While GTA's pause menu is open the game stops running scripts, so the
 // UI fiber (which reads keys, draws and navigates) stops too. This thread notices that (no UI tick for a quarter of a second)
 // and runs the menu's input, navigation and drawing itself until the fiber is back. It never calls a game function: anything
-// an action would do is queued and runs on the UI fiber after the pause. Off unless Menu Settings > Menu On Pause Screen is on.
+// an action would do is queued and runs on the UI fiber after the pause (so are page rebuilds, typed amounts and the values
+// rows show: the pause thread shows them as of the last script tick). Off unless Menu Settings > Menu On Pause Screen is on.
 // Keys come from a low-level keyboard hook of this thread's own (ViceHook's GetAsyncKeyState answers "nothing pressed" while
 // the game's input is blocked, and its keyboard handler runs on the stalled script thread).
 #include "kerosene.h"
