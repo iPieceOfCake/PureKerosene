@@ -17,7 +17,6 @@ namespace cashpay {
 namespace {
 constexpr uint64_t kManagerRva = 0x02EDE700, kSubmitRva = 0x01BDFA40, kParamsVtRva = 0x0670ED20;
 constexpr uint32_t kBankEntry = 0x64C35A35u;   // the entry real BuckMe payments carry
-constexpr uint32_t kCashItem = 0x7C407083u;    // joaat("CURRENCY_CASH"), the pocket cash item (test only)
 constexpr int64_t kChunk = 16000000;            // below 2^24, so the float holds it exactly
 const uint8_t kSubmitSig[] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x4D, 0x89, 0xCE};
 const uint8_t kManagerSig[] = {0x48, 0x8B, 0x05, 0x31, 0x87, 0xC7, 0x07, 0x48};
@@ -50,24 +49,30 @@ bool ready() {
     return true;
 }
 
-bool submit(uint32_t entryHash, int64_t amount) {
+struct Kind { uint64_t head8; uint32_t definition; uint8_t set; uint32_t f18; };
+// BuckMe: copied from real payments. Pocket cash: the game's "give a ped cash" (0333C930), which for a ped with an
+// inventory pays definition BC9403C8 / E9458527 instead of the old 16-bit ped money field.
+const Kind kBuckMe = {0x74B31BE300000000ull, 0x644AFCBEu, 1, 0x652BB85Au};
+const Kind kPocket = {0, 0xBC9403C8u, 0, 0xE9458527u};
+
+bool submit(const Kind& k, uint32_t entryHash, int64_t amount) {
     __try {
         const uint64_t mgr = reinterpret_cast<uint64_t(__fastcall*)()>(g_base + kManagerRva)();
         if (!mgr) { util::log("cash pay: no inventory manager (no player?)"); return false; }
         Entry e = {entryHash, static_cast<float>(amount), 0};
         alignas(16) uint8_t p[0x40] = {};
         *reinterpret_cast<uint64_t*>(p + 0x00) = g_base + kParamsVtRva;
-        *reinterpret_cast<uint64_t*>(p + 0x08) = 0x74B31BE300000000ull;
-        *reinterpret_cast<uint32_t*>(p + 0x10) = 0x644AFCBEu;
-        p[0x14] = 1;
-        *reinterpret_cast<uint32_t*>(p + 0x18) = 0x652BB85Au;
+        *reinterpret_cast<uint64_t*>(p + 0x08) = k.head8;
+        *reinterpret_cast<uint32_t*>(p + 0x10) = k.definition;
+        p[0x14] = k.set;
+        *reinterpret_cast<uint32_t*>(p + 0x18) = k.f18;
         *reinterpret_cast<uint32_t*>(p + 0x20) = 1;  // capacity
         *reinterpret_cast<uint32_t*>(p + 0x24) = 1;  // count
         *reinterpret_cast<Entry**>(p + 0x28) = &e;
         uint32_t handle = 0;
         uint8_t flags = 0;  // the game's wrapper adds 2
         reinterpret_cast<void(__fastcall*)(uint64_t, uint32_t*, void*, uint8_t*)>(g_base + kSubmitRva)(mgr, &handle, p, &flags);
-        util::log("cash pay: submitted $%lld (entry %08X), handle %08X", (long long)amount, entryHash, handle);
+        util::log("cash pay: submitted $%lld (definition %08X), handle %08X", (long long)amount, k.definition, handle);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         util::log("cash pay: the game's payment call faulted");
@@ -75,11 +80,11 @@ bool submit(uint32_t entryHash, int64_t amount) {
     }
 }
 
-bool pay(uint32_t entryHash, int64_t amount) {
+bool pay(const Kind& k, uint32_t entryHash, int64_t amount) {
     if (amount <= 0 || !ready()) return false;
     while (amount > 0) {
         const int64_t part = amount > kChunk ? kChunk : amount;
-        if (!submit(entryHash, part)) return false;
+        if (!submit(k, entryHash, part)) return false;
         amount -= part;
     }
     return true;
@@ -87,6 +92,6 @@ bool pay(uint32_t entryHash, int64_t amount) {
 }  // namespace
 
 bool supported() { return ready(); }
-bool buckMe(int64_t amount) { return pay(kBankEntry, amount); }
-bool pocketTest(int64_t amount) { return pay(kCashItem, amount); }
+bool buckMe(int64_t amount) { return pay(kBuckMe, kBankEntry, amount); }
+bool pocketTest(int64_t amount) { return pay(kPocket, kBankEntry, amount); }
 }  // namespace cashpay

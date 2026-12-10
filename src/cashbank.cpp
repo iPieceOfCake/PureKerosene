@@ -178,7 +178,7 @@ void build(ui::Menu& m) {
     }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
     m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
-    m.action("Test: Pay $1,000 To Pocket Cash (EXP)", "Experimental: the game's BuckMe payment aimed at the pocket cash item instead.", [] {
+    m.action("Test: Pay $1,000 To Pocket Cash (EXP)", "Experimental: the game's own 'give this character cash' payment.", [] {
         balances(true);
         const int64_t before = balances().pocket, bank = balances().checking;
         const bool ok = cashpay::pocketTest(1000);
