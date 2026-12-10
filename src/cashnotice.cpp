@@ -160,4 +160,57 @@ bool post(int64_t bank, int64_t cash) {
         return false;
     }
 }
+
+// ---- The game's own BuckMe payment (no hook needed) ----
+// RVAs read off build 1.0.2.1: 02EDE700() -> the player's inventory manager (reads the player record at 0AB56E38);
+// 02ED5D60(manager, u32* handle, params*, u32 flags) creates and submits a "payment" transaction (class IsA 97039A97),
+// the same thing a real BuckMe payment goes through. Params layout from the game's own filler (03EA20C0):
+// +0 vtable 0655D180, +8 i64 amount, +10 u32 reason hash (default C53CD33B), +14 u8 reason set, +18 u32, +1C u32 entity
+// (1FFFF = none), +20/+24 u32 list capacity/count, +28 u32* list.
+int g_payFlags = 0;     // index into kPayFlags
+int g_payTarget = 0;    // 0: leave +18 at 0, 1: the wallet bucket hash
+namespace {
+const uint32_t kPayFlags[] = {0x04, 0x84, 0x02, 0x00};
+struct PayParams {
+    uint64_t vt;
+    int64_t amount;
+    uint32_t reason;
+    uint8_t reasonSet, pad[3];
+    uint32_t f18;
+    uint32_t entity;
+    uint32_t cap, count;
+    uint32_t* list;
+};
+static_assert(sizeof(PayParams) == 0x30, "params size");
+}  // namespace
+
+bool gamePayment(int64_t amount) {
+    const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+    if (!base || amount <= 0) return false;
+    __try {
+        static const uint8_t kSig[] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44, 0x89, 0xCB};
+        if (memcmp(reinterpret_cast<void*>(base + 0x02ED5D60), kSig, sizeof kSig) != 0) {
+            util::log("cash pay: the game's payment code isn't the expected one");
+            return false;
+        }
+        const uint64_t mgr = reinterpret_cast<uint64_t(__fastcall*)()>(base + 0x02EDE700)();
+        if (!mgr) { util::log("cash pay: no inventory manager"); return false; }
+        PayParams p = {};
+        p.vt = base + 0x0655D180;
+        p.amount = amount;
+        p.reason = 0xC53CD33Bu;
+        p.reasonSet = 0;
+        p.f18 = g_payTarget == 1 ? 0x96F2DE61u : 0u;
+        p.entity = 0x1FFFFu;
+        uint32_t handle = 0;
+        const uint32_t flags = kPayFlags[g_payFlags & 3];
+        reinterpret_cast<void(__fastcall*)(uint64_t, uint32_t*, PayParams*, uint32_t)>(base + 0x02ED5D60)(mgr, &handle, &p, flags);
+        util::log("cash pay: submitted $%lld (flags %X, +18 %08X), manager %llX, handle %08X", (long long)amount, flags, p.f18,
+                  (unsigned long long)mgr, handle);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        util::log("cash pay: faulted");
+        return false;
+    }
+}
 }  // namespace cashnotice

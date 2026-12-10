@@ -172,6 +172,20 @@ void build(ui::Menu& m) {
     m.info("Cash Notice Status", "Ready once the game has handled a real cash change.", [] { return std::string(cashnotice::armed() ? "ready" : cashnotice::installed() ? "pick up cash once" : "off"); });
     m.list("Cash Notice Variant", &cashnotice::g_variant, {"Learned From Pickup", "No Source", "No Source, Id 0"},
            "Test only: how Add's cash notice describes where the money came from.");
+    m.list("Game Payment Flags", &cashnotice::g_payFlags, {"04", "84", "02", "00"}, "Test only: the flags passed to the game's payment.");
+    m.list("Game Payment Target", &cashnotice::g_payTarget, {"Default", "Wallet Bucket"}, "Test only: the payment's +0x18 field.");
+    m.action("Test: Game Payment $1,000", "Asks the game itself to pay you $1,000 the way a real BuckMe payment does. Experimental.", [] {
+        balances(true);
+        const int64_t before = balances().checking, pocket = balances().pocket;
+        const bool ok = cashnotice::gamePayment(1000);
+        util::notify(ok ? "Payment submitted: watch the HUD and BuckMe" : "Payment not submitted (see the log)");
+        util::log("cash pay: before: BuckMe %lld, pocket %lld", (long long)before, (long long)pocket);
+    });
+    m.action("Log Balances", "Writes the live balances to the log (to see what the test payment did).", [] {
+        balances(true);
+        util::log("cash pay: now: BuckMe %lld, pocket %lld, stash %lld", (long long)balances().checking, (long long)balances().pocket, (long long)balances().stash);
+        util::notify("Balances written to the log");
+    });
     m.action("Probe Cash Notice (Diagnostic)", "Read-only: writes what the game would see to ViceHook.log.", [] { wallet::probeNotice(); util::notify("Probe written to the log"); });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
