@@ -24,6 +24,7 @@ void buildMenus() {
     const int worldM = world::buildWorld();
     const int visualsM = visuals::buildMenu();
     const int timeM = world::buildTime();
+    const int weatherM = world::buildWeather();
     const int mission = world::buildMission();
     const int itemsM = extras::buildItems();
     const int addonsM = addons::buildMenu();
@@ -32,6 +33,8 @@ void buildMenus() {
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
+        .action("Search Options...", "Type part of a name: every option on every page that has it is listed, and picking one takes "
+                "you straight to it.", [] { ui::openSearch(); })
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
         .link("Vehicle Spawner", spawner, "Every vehicle in the game by category, spawn inside, despawn previous.")
@@ -45,8 +48,9 @@ void buildMenus() {
         .link("Locations", locs, "Teleport to 1,400+ named places: search, nearest, by region or category, interiors.")
         .link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your saved spots.")
         .link("World", worldM, "Freeze traffic and peds, riot mode, clear area, density.")
-        .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, hide from capture.")
-        .link("Time & Weather", timeM, "Slow motion, time-of-day scrubber, weather.")
+        .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, recording.")
+        .link("Time", timeM, "Slow motion, game speed, time-of-day scrubber, freeze the clock.")
+        .link("Weather", weatherM, "The weather and everything about it.")
         .link("Mission", mission, "Force a mission fail.")
         .link("Item Spawner", itemsM, "Put an Apple, Protein Bar, Protein Shake or Raine water in your hand, used at once with its buff.")
         .link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.")

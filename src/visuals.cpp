@@ -12,14 +12,13 @@
 //
 // Recording: ViceHook draws in its own window on top of the game, so a recording of the game's own picture
 // (OBS Game Capture) never contains Kerosene. Clean Recording Mode hides it all for display capture as before;
-// Hide From Capture (EXP, ui::hideFromCapture) keeps it on your screen and out of captures and screenshots.
-// "Show In Clean Mode" keeps the visuals drawn in clean mode (for use together with Hide From Capture).
+// "Show In Clean Mode" keeps the visuals drawn in clean mode (so they are recorded).
 //
 // Minimap blips (Radar > Game Minimap Blips): the same scan also puts the game's own blips on the minimap and pause
 // map, one per ped / vehicle, pinned to it so the game moves it (engine::blips; research/map/BLIPS.md). They are
 // synced with the scan: made for what newly passes the filters (a few per scan, so turning it on never hitches),
 // removed for what leaves, and made again when their look changes. The game removes a pinned blip itself when its
-// entity goes. They are game objects, so Hide From Capture can't hide them; Clean Recording Mode removes them.
+// entity goes. They are game objects, so Clean Recording Mode removes them.
 //
 // Settings: settings.ini, keys vis_*.
 //
@@ -92,13 +91,16 @@ struct Settings {
     bool info = false, infoCoords = true, infoHeading = true, infoSpeed = true, infoTime = true, infoFps = true,
          infoWanted = false, infoCounts = false;
     int infoPlace = 0, infoUnits = 0;
+    // Where the overlay radar and the info panel sit: their top-left corner, as a fraction of the screen (Position X / Y).
+    // -1 until set: worked out from the old corner presets (vis_radar_place, vis_info_place) the first time.
+    float radarX = -1.f, radarY = -1.f, infoX = -1.f, infoY = -1.f;
     // Style
     int textSize = 1, thick = 1, opacity = 100, tracerFrom = 0;
     bool outline = true, fade = true;
     int colPed[PEDCAT_COUNT] = {7, 2, 1, 5, 4, 10, 6};  // Blue, Red, White, Green, Yellow, Grey, Cyan
     int colHostile = 3, colVeh = 6, colWaypoint = 0, colCrosshair = 5, colRadar = 0;
     // Recording
-    bool hideCapture = false, showInClean = false;
+    bool showInClean = false;
 };
 Settings S;
 
@@ -107,12 +109,10 @@ const char* const kTextNames[] = {"Small", "Medium", "Large"};
 const float kTextSizes[] = {0.0115f, 0.0135f, 0.0160f};
 const char* const kTracerNames[] = {"Bottom", "Centre", "Top"};
 const char* const kChStyleNames[] = {"Dot", "Cross", "Cross + Dot", "T-Shape", "Square"};
-const char* const kCornerNames[] = {"Top Right", "Bottom Right", "Top Left", "Bottom Left"};
 const char* const kRadarSizeNames[] = {"Small", "Medium", "Large"};
 const float kRadarSizes[] = {0.16f, 0.21f, 0.27f};
 const char* const kRangeNames[] = {"50 m", "100 m", "200 m", "400 m"};
 const float kRanges[] = {50.f, 100.f, 200.f, 400.f};
-const char* const kInfoPlaceNames[] = {"Top Right", "Bottom Right", "Top Centre", "Bottom Centre"};
 const char* const kUnitNames[] = {"mph", "km/h"};
 
 // The game's own blip styles and icons. Names and what each style draws come from the game's
@@ -184,7 +184,7 @@ std::vector<BoolKey> boolKeys() {
         {"vis_info_speed", &S.infoSpeed}, {"vis_info_time", &S.infoTime}, {"vis_info_fps", &S.infoFps},
         {"vis_info_wanted", &S.infoWanted}, {"vis_info_counts", &S.infoCounts},
         {"vis_outline", &S.outline}, {"vis_fade", &S.fade},
-        {"vis_hide_capture", &S.hideCapture}, {"vis_show_in_clean", &S.showInClean},
+        {"vis_show_in_clean", &S.showInClean},
     };
     static const char* const pc[PEDCAT_COUNT] = {"vis_ped_police", "vis_ped_gangs", "vis_ped_civilians", "vis_ped_animals",
                                                   "vis_ped_story", "vis_ped_other", "vis_ped_bodyguards"};
@@ -232,6 +232,8 @@ void save() {
     ini.load(iniPath());  // keep everything else in settings.ini
     for (const BoolKey& b : boolKeys()) ini.seti(b.key, *b.v ? 1 : 0);
     for (const IntKey& i : intKeys()) ini.seti(i.key, *i.v);
+    ini.setf("vis_radar_x", S.radarX), ini.setf("vis_radar_y", S.radarY);
+    ini.setf("vis_info_x", S.infoX), ini.setf("vis_info_y", S.infoY);
     ini.save(iniPath(), "Kerosene settings");
 }
 
@@ -642,10 +644,14 @@ void radarRect(float* x, float* y, float* w, float* h) {
     const float aspect = ui::winAspect();
     *h = kRadarSizes[S.radarSize];
     *w = *h / aspect;
-    const float mx = 0.020f / aspect;
-    const bool right = S.radarPlace == 0 || S.radarPlace == 1, top = S.radarPlace == 0 || S.radarPlace == 2;
-    *x = right ? 1.f - *w - mx : mx;
-    *y = top ? 0.050f : 0.950f - *h;
+    if (S.radarX < 0.f || S.radarY < 0.f) {  // not placed yet: where the old corner preset put it
+        const float mx = 0.020f / aspect;
+        const bool right = S.radarPlace == 0 || S.radarPlace == 1, top = S.radarPlace == 0 || S.radarPlace == 2;
+        S.radarX = right ? 1.f - *w - mx : mx;
+        S.radarY = top ? 0.050f : 0.950f - *h;
+    }
+    *x = std::max(0.f, std::min(1.f - *w, S.radarX));  // kept on screen whatever its size
+    *y = std::max(0.f, std::min(1.f - *h, S.radarY));
 }
 
 void drawRadar(Vec3 me) {
@@ -1021,17 +1027,20 @@ void drawInfo(Vec3 me, const Handle& player) {
     for (const std::string& l : lines) w = std::max(w, textW(l, size));
     w += ui::PX(20);
     const float h = line * float(lines.size()) + pad;
-    float x = 1.f - w - 0.020f / ui::winAspect(), y = 0.050f;
-    if (S.infoPlace == 1) y = 0.950f - h;
-    if (S.infoPlace == 2) { x = 0.5f - w * 0.5f; y = 0.020f; }
-    if (S.infoPlace == 3) { x = 0.5f - w * 0.5f; y = 0.975f - h; }
-    // Stack under / over the radar when they share a corner.
-    if (S.radar && (S.infoPlace == 0 || S.infoPlace == 1) && S.radarPlace == S.infoPlace) {
-        float rx, ry, rw, rh;
-        radarRect(&rx, &ry, &rw, &rh);
-        x = rx + rw - w;
-        y = S.infoPlace == 0 ? ry + rh + ui::PY(8) : ry - h - ui::PY(8);
+    if (S.infoX < 0.f || S.infoY < 0.f) {  // not placed yet: where the old preset put it (under the radar in its corner)
+        float x = 1.f - w - 0.020f / ui::winAspect(), y = 0.050f;
+        if (S.infoPlace == 1) y = 0.950f - h;
+        if (S.infoPlace == 2) { x = 0.5f - w * 0.5f; y = 0.020f; }
+        if (S.infoPlace == 3) { x = 0.5f - w * 0.5f; y = 0.975f - h; }
+        if ((S.infoPlace == 0 || S.infoPlace == 1) && S.radarPlace == S.infoPlace) {
+            float rx, ry, rw, rh;
+            radarRect(&rx, &ry, &rw, &rh);
+            x = rx + rw - w;
+            y = S.infoPlace == 0 ? ry + rh + ui::PY(8) : ry - h - ui::PY(8);
+        }
+        S.infoX = x, S.infoY = y;
     }
+    const float x = std::max(0.f, std::min(1.f - w, S.infoX)), y = std::max(0.f, std::min(1.f - h, S.infoY));
     const float a = baseAlpha();
     ui::rect(x, y, w, h, alpha(0x0A0713FF, 0.78f * a));
     ui::rect(x, y, ui::PX(2), h, alpha(ui::accent(), a));
@@ -1049,8 +1058,9 @@ void load() {
     if (ini.load(iniPath())) {
         for (const BoolKey& b : boolKeys()) *b.v = ini.geti(b.key, *b.v ? 1 : 0) != 0;
         for (const IntKey& i : intKeys()) *i.v = std::max(i.mn, std::min(i.mx, ini.geti(i.key, *i.v)));
+        S.radarX = ini.getf("vis_radar_x", -1.f), S.radarY = ini.getf("vis_radar_y", -1.f);
+        S.infoX = ini.getf("vis_info_x", -1.f), S.infoY = ini.getf("vis_info_y", -1.f);
     }
-    if (S.hideCapture) ui::hideFromCapture(true);
 }
 
 void dumpMinimap() {
@@ -1085,10 +1095,9 @@ void dumpMinimap() {
 }
 
 void reset() {
-    const bool had = anyOn() || S.hideCapture;
+    const bool had = anyOn();
     S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = false;
     mmClear();
-    if (S.hideCapture) { S.hideCapture = false; ui::hideFromCapture(false); }
     g_peds.clear();
     g_vehs.clear();
     g_knownPeds.clear();
@@ -1251,7 +1260,7 @@ int buildMenu() {
         .toggle("Show On Game Minimap", &S.mm,
                 "Puts the peds and vehicles around you on the game's own minimap and pause map, as the game's blips, "
                 "following them. Uses the Ped ESP and Vehicle ESP type filters. They are part of the game's picture: "
-                "Hide From Capture can't hide them, Clean Recording Mode takes them off.", sv).exp()
+                "Clean Recording Mode takes them off.", sv).exp()
         .toggle("Peds", &S.mmPeds, "A blip on each ped that passes the Ped ESP type filters. Peds in a vehicle show as the vehicle's blip while Vehicles is on.", sv)
         .toggle("Vehicles", &S.mmVehicles, "A blip on each vehicle that passes the Vehicle ESP filters (not yours), coloured by its driver: police, hostile.", sv)
         .toggle("Dead Peds", &S.mmDead, "Dead peds get the Dead look (an X) instead of disappearing.", sv)
@@ -1268,7 +1277,8 @@ int buildMenu() {
     const int radarOvM = ui::create("Overlay Radar");
     ui::get(radarOvM)
         .toggle("Show Overlay Radar", &S.radar, "Kerosene's own square radar with the peds, vehicles and waypoint around you.", sv)
-        .list("Position", &S.radarPlace, names(kCornerNames, 4), "Which corner it sits in.", sv)
+        .real("Position X", &S.radarX, 0.0f, 1.0f, 0.005f, "%.3f", "Horizontal position of its left edge (0 = left of the screen). It stays on screen.", sv)
+        .real("Position Y", &S.radarY, 0.0f, 1.0f, 0.005f, "%.3f", "Vertical position of its top edge (0 = top of the screen). It stays on screen.", sv)
         .list("Size", &S.radarSize, names(kRadarSizeNames, 3), "How big it is.", sv)
         .list("Range", &S.radarRange, names(kRangeNames, 4), "Distance from the centre to the edge.", sv)
         .toggle("Turn With Camera", &S.radarRotate, "On: up is where you look. Off: north is up.", sv)
@@ -1278,15 +1288,18 @@ int buildMenu() {
 
     const int radarM = ui::create("Radar");
     ui::get(radarM)
-        .toggle("Game Minimap Blips", &S.mm, "The peds and vehicles around you as blips on the game's own minimap and pause map.", sv).exp()
-        .link("Game Minimap Settings", mmM, "What gets a blip, how far, how many, and how they look.")
-        .toggle("Overlay Radar", &S.radar, "Kerosene's own square radar, drawn over the game.", sv)
-        .link("Overlay Radar Settings", radarOvM, "Position, size, range, rotation and what it shows.");
+        .link("Game Minimap Settings", mmM, "The peds and vehicles around you as blips on the game's own minimap: turn it on, "
+              "what gets a blip, how far, how many, and how they look.")
+        .val([] { return std::string(S.mm ? "ON" : "OFF"); })
+        .link("Overlay Radar Settings", radarOvM, "Kerosene's own square radar, drawn over the game: turn it on, position, size, "
+              "range, rotation and what it shows.")
+        .val([] { return std::string(S.radar ? "ON" : "OFF"); });
 
     const int infoM = ui::create("Info Panel");
     ui::get(infoM)
         .toggle("Show Info Panel", &S.info, "A small panel with the lines below.", sv)
-        .list("Position", &S.infoPlace, names(kInfoPlaceNames, 4), "Where it sits. In the radar's corner it stacks with the radar.", sv)
+        .real("Position X", &S.infoX, 0.0f, 1.0f, 0.005f, "%.3f", "Horizontal position of its left edge (0 = left of the screen). It stays on screen.", sv)
+        .real("Position Y", &S.infoY, 0.0f, 1.0f, 0.005f, "%.3f", "Vertical position of its top edge (0 = top of the screen). It stays on screen.", sv)
         .toggle("Coordinates", &S.infoCoords, "X, Y, Z.", sv)
         .toggle("Heading", &S.infoHeading, "Degrees and compass direction.", sv)
         .toggle("Speed", &S.infoSpeed, "Yours, or your vehicle's.", sv)
@@ -1319,20 +1332,12 @@ int buildMenu() {
 
     const int recM = ui::create("Recording & Capture");
     ui::get(recM)
-        .toggle("Hide From Capture", &S.hideCapture,
-                "You still see the menu and visuals, but screen recordings, display capture (OBS), screenshots and screen "
-                "sharing don't. Windows 10 2004 or later. OBS Game Capture never records Kerosene anyway: it draws in its own window.",
-                [] { ui::hideFromCapture(S.hideCapture); save(); })
-        .exp()
-        .val([] {
-            const int st = ui::captureState();
-            if (!S.hideCapture) return std::string();
-            return std::string(st == 1 ? "Hidden" : st == -1 ? "Refused" : "Waiting");
-        })
         .toggle("Show In Clean Mode", &S.showInClean,
-                "Keep drawing the visuals while Clean Recording Mode is on. Use it with Hide From Capture, or they will be recorded.", sv)
-        .info("Clean Recording Mode", "Hides everything Kerosene draws (menu closed). Switch it with its hotkey or in Menu Settings.",
-              [] { return std::string(ui::settings.cleanMode ? "On" : "Off") + "  (" + ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)) + ")"; });
+                "Keeps the visuals drawn while Clean Recording Mode is on, so they show in your recordings. Off: Clean Recording "
+                "Mode hides them with the menu.", sv)
+        .info("Clean Recording Mode", "Hides everything " PUREKEROSENE_NAME " draws while you record (the menu closed). Switch it "
+              "with its hotkey or in Menu Settings > Render, Recording & Experimental.",
+              [] { return std::string(ui::settings.cleanMode ? "ON" : "OFF"); });
 
     const int id = ui::create("Visuals");
     ui::get(id)
@@ -1343,11 +1348,9 @@ int buildMenu() {
         .link("Radar", radarM, "Peds and vehicles on the game's own minimap as blips, and Kerosene's overlay radar.")
         .link("Info Panel", infoM, "Coordinates, heading, speed, game time, FPS.")
         .link("Colours & Style", styleM, "Colours by type, text size, thickness, opacity.")
-        .link("Recording & Capture", recM, "Hide From Capture, and visuals in Clean Recording Mode.")
+        .link("Recording & Capture", recM, "Visuals in Clean Recording Mode.")
         .action("Turn All Visuals Off", "Switches every visual off (your settings stay).", [] {
-            const bool cap = S.hideCapture;
             reset();
-            if (cap) { S.hideCapture = true; ui::hideFromCapture(true); save(); }  // capture choice isn't a visual
             util::notify("Visuals off");
         });
     return id;

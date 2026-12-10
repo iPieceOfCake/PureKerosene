@@ -423,7 +423,7 @@ int boundKey(const std::string& id) {
 void bindsSave() {
     util::Ini ini;
     for (const auto& b : g_binds) ini.seti(b.first, b.second);
-    ini.save(bindsPath(), "# Kerosene key binds (written by the menu): <page>|<row> = virtual key code.\n"
+    ini.save(bindsPath(), "# " PUREKEROSENE_NAME " key binds (written by the menu): <page>|<row> = virtual key code.\n"
                           "# Highlight an action in the menu, press the Assign Key key (Menu Settings > Hotkeys), then the key you want.\n");
 }
 }  // namespace
@@ -432,10 +432,24 @@ void bindsLoad() {
     g_bindsLoaded = true;
     util::Ini ini;
     ini.load(bindsPath());
+    bool moved = false;
     for (const auto& p : ini.kv) {
         const int vk = atoi(p.second.c_str());
-        if (vk > 0 && vk < 256) g_binds.emplace_back(p.first, vk);
+        if (vk <= 0 || vk >= 256) continue;
+        std::string id = p.first;
+        // Time & Weather became Time and Weather (0.10.1-PK): the clock's rows went to Time, the rest to Weather.
+        static const std::string kOld = "Time & Weather|";
+        if (id.compare(0, kOld.size(), kOld) == 0) {
+            const std::string row = id.substr(kOld.size());
+            static const char* const kTimeRows[] = {"Morning 07:00", "Noon 12:00", "Sunset 19:00", "Midnight 00:00"};
+            bool timeRow = false;
+            for (const char* r : kTimeRows) timeRow = timeRow || row == r;
+            id = (timeRow ? "Time|" : "Weather|") + row;
+            moved = true;
+        }
+        g_binds.emplace_back(id, vk);
     }
+    if (moved) bindsSave();
 }
 static void refreshThemeLists(const std::vector<std::string>& names) {
     for (Menu& m : g_menus)
@@ -1811,7 +1825,117 @@ void buildUnbuiltPages() {
         runRebuild(id);
         ++built;
     }
-    util::log("key binds: built %d unopened pages to find a bound row", built);
+    util::log("built %d unopened pages (key binds, search)", built);
+}
+
+// ---- Search (Home > Search Options..., Menyoo-style) ---------------------------------------------
+// Type a word: every option on every page whose name has it is listed; picking one opens its page with the row selected,
+// with the real path behind it (Back goes up the menu as usual). Script thread only (it builds unopened pages).
+namespace {
+int g_searchM = -1;
+std::string g_searchQ;
+
+// Every page reachable from root, with the page it is linked from first (breadth first: the shortest path).
+std::vector<int> parentsFrom(int root) {
+    std::vector<int> parent(g_menus.size(), -2);
+    if (root < 0 || root >= int(g_menus.size())) return parent;
+    std::vector<int> queue{root};
+    parent[size_t(root)] = -1;
+    for (size_t q = 0; q < queue.size(); ++q) {
+        for (const Item& it : g_menus[size_t(queue[q])].items) {
+            if (it.type != Type::Link || it.target < 0 || it.target >= int(g_menus.size()) || it.target == g_searchM) continue;
+            if (parent[size_t(it.target)] != -2) continue;
+            parent[size_t(it.target)] = queue[q];
+            queue.push_back(it.target);
+        }
+    }
+    return parent;
+}
+std::vector<int> pathOf(const std::vector<int>& parent, int id) {
+    std::vector<int> path;
+    for (int at = id; at >= 0 && path.size() < 32; at = parent[size_t(at)]) path.insert(path.begin(), at);
+    return path;
+}
+int searchRoot() { return g_nav.empty() ? 0 : g_nav.front().menu; }
+
+void jumpTo(int menu, const std::string& label) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
+    if (menu < 0 || menu >= int(g_menus.size())) return;
+    const int root = searchRoot();
+    std::vector<int> path = pathOf(parentsFrom(root), menu);
+    if (path.empty() || path.front() != root) path = {root, menu};
+    g_nav.clear();
+    for (size_t i = 0; i < path.size(); ++i) {
+        if (i > 0) runRebuild(path[i]);
+        Frame f{path[i], 0, 0};
+        const std::vector<Item>& items = get(path[i]).items;
+        for (size_t k = 0; k < items.size(); ++k) {
+            const Item& it = items[k];
+            if (i + 1 < path.size() ? (it.type == Type::Link && it.target == path[i + 1]) : it.label == label) { f.sel = int(k); break; }
+        }
+        clampScroll(f, int(items.size()));
+        g_nav.push_back(f);
+    }
+    g_snap = true;
+}
+
+void runSearch(const std::string& typed) {
+    const std::string q = util::lower(util::trim(typed));
+    if (q.empty()) return util::notify("Type part of an option's name to search");
+    g_searchQ = util::trim(typed);
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
+    if (g_searchM < 0) g_searchM = create("Search Results");
+    buildUnbuiltPages();
+    const int root = searchRoot();
+    const std::vector<int> parent = parentsFrom(root);
+    std::vector<Item> found;
+    std::vector<std::pair<int, std::string>> seen;
+    for (int id = 0; id < int(g_menus.size()) && found.size() < 300; ++id) {
+        if (id == g_searchM || id == root || parent[size_t(id)] == -2) continue;  // only pages you can reach from Home
+        const std::vector<int> path = pathOf(parent, id);
+        std::string where;
+        for (size_t i = 1; i < path.size(); ++i) where += (i > 1 ? " > " : "") + get(path[i]).title;
+        for (const Item& it : get(id).items) {
+            if (it.label.empty() || it.label.compare(0, 2, "--") == 0) continue;  // section headers
+            if (util::lower(it.label).find(q) == std::string::npos) continue;
+            bool dup = false;
+            for (const auto& s2 : seen) dup = dup || (s2.first == id && s2.second == it.label);
+            if (dup) continue;
+            seen.emplace_back(id, it.label);
+            Item r;
+            r.type = Type::Action;
+            r.label = it.label;
+            r.desc = "In " + where + (it.desc.empty() ? std::string() : ". " + it.desc);
+            const int target = id;
+            const std::string label = it.label;
+            r.fn = [target, label] { jumpTo(target, label); };
+            const std::string page = get(id).title;
+            r.value = [page] { return page; };
+            found.push_back(std::move(r));
+        }
+    }
+    Menu& m = get(g_searchM);
+    m.items.clear();
+    m.title = "Search Results";
+    m.info(util::fmt("%d result%s for \"%s\"", int(found.size()), found.size() == 1 ? "" : "s", g_searchQ.c_str()),
+           "Pick a result to open its page with that option selected. Back returns from there through the menu as usual.",
+           [] { return std::string(); });
+    for (Item& r : found) m.items.push_back(std::move(r));
+    m.action("New Search...", "Search again.", [] { ui::openSearch(); });
+    if (!g_nav.empty() && g_nav.back().menu == g_searchM) {
+        g_nav.back().sel = found.empty() ? 0 : 1;
+        clampScroll(g_nav.back(), int(m.items.size()));
+        g_snap = true;
+    } else {
+        push(g_searchM);
+        if (!found.empty()) { g_nav.back().sel = 1; clampScroll(g_nav.back(), int(m.items.size())); }
+    }
+    util::log("search \"%s\": %d options", g_searchQ.c_str(), int(found.size()));
+}
+}  // namespace
+
+void openSearchNow() {
+    textInput("Search options:", g_searchQ, [](const std::string& q) { runSearch(q); });
 }
 
 // A bound key pressed with the menu closed runs its row (the row's own function, as if selected).
@@ -1986,5 +2110,7 @@ void drainDeferred() {
     }
     for (auto& f : run) f();
 }
+
+void openSearch() { openSearchNow(); }
 
 }  // namespace ui

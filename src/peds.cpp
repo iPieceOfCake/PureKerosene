@@ -118,7 +118,9 @@ Ped nearestPlayable(bool* mission = nullptr) {
     for (const Ped& p : nearbyFacingFirst()) {
         const char* why = game::npcRefused(p);
         if (!why) return p;
-        if (mission && why == game::kNpcInScene) *mission = true;
+        // By text, not by address: each file can hold its own copy of the string (0.10.1-PK: the address test never matched,
+        // so "Nobody on foot" showed while people stood right there)
+        if (mission && strcmp(why, game::kNpcInScene) == 0) *mission = true;
     }
     return Ped{};
 }
@@ -532,7 +534,8 @@ int buildMenu() {
                 "Original Character brings you back, and they stay in the world. Also in NPC Inspector: Play As Selected Ped.", [] {
             bool mission = false;
             const Ped p = nearestPlayable(&mission);
-            if (!p.valid()) return util::notify(mission ? "Everyone near you is part of a story scene: use Copy Nearest NPC to become one"
+            if (!p.valid()) return util::notify(mission ? "The people near you are a special type the game controls (part of a scene), so they "
+                                                          "can't be taken over: Copy Nearest NPC can copy them instead"
                                                         : "Nobody on foot within 10 m to play as");
             playAs(p);
         })

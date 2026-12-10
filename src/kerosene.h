@@ -81,7 +81,7 @@ bool playAsNpc(const Ped& ped);               // waits: worker fiber only (contr
 bool playingAsNpc();                          // you're playing as such an NPC (it's left in the world afterwards)
 const char* npcSwitchBlocked();               // why you can't switch into an NPC now; nullptr when you can
 const char* npcRefused(const Ped& ped);       // why this ped can't be played as; nullptr when it can
-inline constexpr const char* kNpcInScene = "That ped is part of a story scene: Peds > Copy Nearest NPC copies them";  // npcRefused's answer for them
+inline constexpr const char* kNpcInScene = "That ped is a special type the game controls (part of a scene), so it can't be taken over: Peds > Copy Nearest NPC copies them";  // npcRefused's answer for them
 // Despawn and spawn a story character again so the ped is built from the wardrobe.
 // If you are that character, control, position and seat come back to the new ped.
 // Waits: worker fiber only.
@@ -304,7 +304,7 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
-namespace world     { int buildWorld(); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
+namespace world     { int buildWorld(); int buildTime(); int buildWeather(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);

@@ -161,7 +161,7 @@ int buildMenu() {
     auto persist = [] { save(); };
 
     int layoutM = ui::create("Themes & Menu Layout", "themes_layout");
-    int renderM = ui::create("Render & Experimental", "render_experimental");
+    int renderM = ui::create("Render, Recording & Experimental", "render_experimental");
     int maintM = ui::create("Maintenance", "maintenance");
     // Text & Font works in the in-game renderer only (font, sizes and measuring come from it)
     const bool dx12 = gfx::active();
@@ -174,7 +174,7 @@ int buildMenu() {
         })
         .link("Themes & Menu Layout", layoutM, "Where the menu sits, how wide it is, its colours and themes, the footer key hints, "
               "game input while it's open, and Text & Font.")
-        .link("Render & Experimental", renderM, "Experimental options, clean recording, the menu on the pause screen and the in-game (DX12) renderer.")
+        .link("Render, Recording & Experimental", renderM, "Experimental options, clean recording, the menu on the pause screen and the in-game (DX12) renderer.")
         .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
@@ -183,7 +183,7 @@ int buildMenu() {
 
     ui::get(layoutM)
         .link("Text & Font", textM, dx12 ? "Font, text size, text shadow and the EXP badges."
-                                          : "Needs Render In DX12 (Render & Experimental), then a restart of the game.");
+                                          : "Needs Render In DX12 (Render, Recording & Experimental), then a restart of the game.");
     if (!dx12) ui::get(layoutM).na();
     ui::get(layoutM)
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
@@ -205,7 +205,7 @@ int buildMenu() {
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .toggle("Clean Recording Mode", &s.cleanMode,
-                "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Works with both "
+                "For OBS: while the menu is closed, " PUREKEROSENE_NAME " draws nothing (no marker, freecam bar or notifications). Works with both "
                 "ViceHook's overlay and Render In DX12. Hotkey: see Hotkeys.")
         .toggle("Menu On Pause Screen", &s.pauseMenu,
                 "Lets the menu open and work while GTA's pause menu is open. Actions you pick there run when you resume. "

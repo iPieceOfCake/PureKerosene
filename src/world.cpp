@@ -350,8 +350,9 @@ void labArea(float r, uint32_t flags) {
               int(a.vehs.size()));
 }
 
+// Home > Time (the clock and game speed) and Home > Weather: one page each since PureKerosene 0.10.1 (was Time & Weather).
 int buildTime() {
-    int id = ui::create("Time & Weather", "time_weather");
+    int id = ui::create("Time", "time");
     ui::get(id)
         .list("Slow Motion Preset", &g_speedPreset, names(kSpeedNames), "Game speed presets.", [] { g_speed = kSpeeds[g_speedPreset]; })
         .real("Game Speed", &g_speed, 0.1f, 1.0f, 0.05f, "%.2fx", "Fine control of game speed (MISC::SET_TIME_SCALE, held every frame).")
@@ -363,6 +364,11 @@ int buildTime() {
         .action("Sunset 19:00", "", [] { g_hour = 19; g_minute = 0; CLOCK::SET_CLOCK_TIME(19, 0, 0, FALSE); })
         .action("Midnight 00:00", "", [] { g_hour = 0; g_minute = 0; CLOCK::SET_CLOCK_TIME(0, 0, 0, FALSE); })
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); });
+    return id;
+}
+
+int buildWeather() {
+    int id = ui::create("Weather", "weather");
     weather::addItems(id);
     return id;
 }
