@@ -1734,15 +1734,42 @@ void beginBind(Item& it) {
     });
 }
 
+Item* findBound(const std::string& id) {
+    for (Menu& m : g_menus)
+        for (Item& it : m.items)
+            if (it.type == Type::Action && it.bindId == id) return &it;
+    return nullptr;
+}
+
+// Pages with a rebuild function have no rows until they're opened, so after a restart a bind to such a page (Teleport to
+// Waypoint lives on Saved Locations) found nothing. Builds every page that hasn't been built yet, except ones in the menu's
+// navigation stack. Script thread only (fireBinds never runs on the pause thread).
+void buildUnbuiltPages() {
+    int built = 0;
+    for (int id = 0; id < int(g_menus.size()); ++id) {
+        Menu& m = g_menus[size_t(id)];
+        if (!m.rebuild || !m.items.empty()) continue;
+        bool inNav = false;
+        for (const Frame& f : g_nav) inNav = inNav || f.menu == id;
+        if (inNav) continue;
+        runRebuild(id);
+        ++built;
+    }
+    util::log("key binds: built %d unopened pages to find a bound row", built);
+}
+
 // A bound key pressed with the menu closed runs its row (the row's own function, as if selected).
 void fireBinds() {
     if (g_open || g_text.active || g_capturing || g_binds.empty()) return;
     for (const auto& b : std::vector<std::pair<std::string, int>>(g_binds)) {
         if (!g_pressedNow[b.second]) continue;
-        for (Menu& m : g_menus)
-            for (Item& it : m.items)
-                if (it.type == Type::Action && it.bindId == b.first) { activate(it); goto next; }
-    next:;
+        Item* it = findBound(b.first);
+        if (!it) {
+            buildUnbuiltPages();
+            it = findBound(b.first);
+        }
+        if (it) activate(*it);
+        else util::log("key binds: no row \"%s\" (renamed or removed?)", b.first.c_str());
     }
 }
 
