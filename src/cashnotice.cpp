@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
 
 namespace cashnotice {
 bool g_enabled = false;
@@ -50,6 +51,21 @@ void __fastcall detour(void* record) {
                           (long long)*reinterpret_cast<const int64_t*>(r + 0x10), (long long)cashD, *reinterpret_cast<const uint32_t*>(r),
                           desc ? *reinterpret_cast<const uint32_t*>(desc + 0x10) : 0u, *reinterpret_cast<const uint32_t*>(obj + 0x118), flag,
                           flag ? *reinterpret_cast<const uint32_t*>(obj + 0x16C) : 0x1FFFFu);
+            }
+            if (logged <= 12) {
+                // who called the game's wallet commit: the game's own path for this change, as offsets into the game
+                void* frames[24] = {};
+                const USHORT n = RtlCaptureStackBackTrace(1, 24, frames, nullptr);
+                const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+                char line[700]; int len = 0;
+                for (USHORT i = 0; i < n && len < 640; i++) {
+                    const uint64_t f = reinterpret_cast<uint64_t>(frames[i]);
+                    if (f >= base && f < base + 0x0B06D000ull) len += snprintf(line + len, sizeof line - len, " %llX", (unsigned long long)(f - base));
+                    else len += snprintf(line + len, sizeof line - len, " ext");
+                }
+                line[len] = 0;
+                util::log("cash notice: change #%d called from:%s", logged, line);
+                util::log("cash notice: change #%d list count %u, +0x20 %u", logged, *reinterpret_cast<const uint32_t*>(r + 0x34), r[0x20]);
             }
             if (desc && (bankD > 0 || cashD > 0)) {
                 g_type = *reinterpret_cast<const uint32_t*>(desc + 0x10);
