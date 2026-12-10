@@ -139,7 +139,7 @@ int kind(uint8_t* base) {
             const size_t n = std::min<size_t>(sec[i].Misc.VirtualSize, 64u << 20);
             MEMORY_BASIC_INFORMATION mi;
             if (!n || !VirtualQuery(lo, &mi, sizeof(mi)) || mi.State != MEM_COMMIT) continue;
-            prefix = prefix || contains(lo, n, "[Kerosene] ");
+            prefix = prefix || contains(lo, n, "[Kerosene] ") || contains(lo, n, "[PureKerosene] ");
             spawner = spawner || contains(lo, n, "Despawn Previous");
             marker = marker || contains(lo, n, kKeroseneInstanceMarker);
         }

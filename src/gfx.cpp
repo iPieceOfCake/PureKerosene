@@ -106,14 +106,50 @@ ID3D12CommandQueue* queueFor(void* chain) {
         if (g_chains[i].chain == chain) return g_chains[i].queue;
     return nullptr;
 }
+// What was learned is also kept in a process environment variable: a plugin reload (ViceHook's reload) starts a new
+// copy after the game made its swap chain, so the new copy reads it from there instead of drawing nothing.
+const wchar_t* kEnvChains = L"PUREKEROSENE_DX12_CHAINS";
+void saveChains() {
+    std::wstring v;
+    const int n = g_nChains.load();
+    for (int i = 0; i < n; ++i) {
+        wchar_t one[64];
+        swprintf(one, 64, L"%llx:%llx;", (unsigned long long)(uintptr_t)g_chains[i].chain, (unsigned long long)(uintptr_t)g_chains[i].queue);
+        v += one;
+    }
+    SetEnvironmentVariableW(kEnvChains, v.c_str());
+}
+void loadChains() {
+    wchar_t v[600] = {};
+    if (!GetEnvironmentVariableW(kEnvChains, v, 600)) return;
+    const wchar_t* p = v;
+    unsigned long long c = 0, q = 0;
+    int used = 0;
+    while (g_nChains.load() < 8 && swscanf(p, L"%llx:%llx;%n", &c, &q, &used) == 2 && used > 0) {
+        const int i = g_nChains.load();
+        g_chains[i] = {reinterpret_cast<void*>(uintptr_t(c)), reinterpret_cast<ID3D12CommandQueue*>(uintptr_t(q))};
+        g_nChains.store(i + 1);
+        p += used;
+        used = 0;
+    }
+    if (g_nChains.load()) util::log("gfx: %d swap chain(s) carried over from before the reload", g_nChains.load());
+}
 void remember(void* chain, IUnknown* dev, const char* how) {
     ID3D12CommandQueue* q = nullptr;
     if (!chain || !dev || FAILED(dev->QueryInterface(IID_PPV_ARGS(&q)))) return;
     q->Release();  // the swap chain keeps it alive
     const int i = g_nChains.load();
     if (i < 8) { g_chains[i] = {chain, q}; g_nChains.store(i + 1); }
+    saveChains();
     util::log("gfx: %s: swap chain %p presents on queue %p", how, chain, (void*)q);
 }
+
+// Threads inside a hook right now: unloading waits for them, so the game never returns into freed code.
+std::atomic<int> g_inHook{0};
+struct InHook {
+    InHook() { g_inHook++; }
+    ~InHook() { g_inHook--; }
+};
 
 // ---- renderer state (render thread only) ----
 constexpr UINT kSrvSlots = 128;  // 0: ImGui's font, 1..: images
@@ -507,14 +543,17 @@ void safeRender(IDXGISwapChain* sc) {
 }
 
 HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
+    InHook guard;
     if (!(flags & DXGI_PRESENT_TEST)) safeRender(sc);
     return oPresent(sc, sync, flags);
 }
 HRESULT STDMETHODCALLTYPE hkPresent1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
+    InHook guard;
     if (!(flags & DXGI_PRESENT_TEST)) safeRender(sc);
     return oPresent1(sc, sync, flags, p);
 }
 HRESULT STDMETHODCALLTYPE hkResize(IDXGISwapChain* sc, UINT n, UINT w, UINT h, DXGI_FORMAT fmt, UINT fl) {
+    InHook guard;
     const bool ours = g_ready0 && !g_failed && sc == g_chain;
     if (ours) {
         for (Frame& f : g_frames) waitFence(f.fence);
@@ -535,12 +574,14 @@ HRESULT STDMETHODCALLTYPE hkResize(IDXGISwapChain* sc, UINT n, UINT w, UINT h, D
     return r;
 }
 HRESULT STDMETHODCALLTYPE hkCreateSC(IDXGIFactory* f, IUnknown* dev, DXGI_SWAP_CHAIN_DESC* d, IDXGISwapChain** out) {
+    InHook guard;
     const HRESULT r = oCreateSC(f, dev, d, out);
     if (SUCCEEDED(r) && out) remember(*out, dev, "CreateSwapChain");
     return r;
 }
 HRESULT STDMETHODCALLTYPE hkCreateSCHwnd(IDXGIFactory2* f, IUnknown* dev, HWND w, const DXGI_SWAP_CHAIN_DESC1* d,
                                          const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* o, IDXGISwapChain1** out) {
+    InHook guard;
     const HRESULT r = oCreateSCHwnd(f, dev, w, d, fs, o, out);
     if (SUCCEEDED(r) && out) remember(*out, dev, "CreateSwapChainForHwnd");
     return r;
@@ -609,13 +650,18 @@ bool settingOn() {
 
 void start() {
     if (!settingOn()) return;
+    loadChains();
     // a thread of its own: the hooks must be on before the game makes its swap chain, and DllMain can't make D3D objects
     HANDLE t = CreateThread(nullptr, 0, setup, nullptr, 0, nullptr);
     if (t) CloseHandle(t);
 }
 
 void stop() {
-    if (g_active) MH_DisableHook(MH_ALL_HOOKS);
+    if (g_active) {
+        MH_DisableHook(MH_ALL_HOOKS);
+        // a present may still be running in our code (it can wait a frame for the display): let it leave first
+        for (int i = 0; i < 1000 && g_inHook.load() > 0; ++i) Sleep(1);
+    }
     g_active = false;
     g_drawing = false;
 }

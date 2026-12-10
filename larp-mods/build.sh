@@ -19,5 +19,5 @@ for f in third/minhook/src/hook.c third/minhook/src/buffer.c third/minhook/src/t
 done
 wait
 ls src/*.cpp | INC="$INC" xargs -P 8 -I{} sh -c 'python3 -m ziglang c++ -target x86_64-windows-gnu -std=c++17 -O2 -fms-extensions -D_CRT_SECURE_NO_WARNINGS $INC -c {} -o build/$(basename {} .cpp).o'
-python3 -m ziglang c++ -target x86_64-windows-gnu -shared -O2 build/*.o build/third/*.o build/libViceHook.a -luser32 -lgdi32 -lgdiplus -ld3d12 -ldxgi -ld3dcompiler_47 -lole32 -lwindowscodecs -o build/Kerosene.asi
-ls -la build/Kerosene.asi
+python3 -m ziglang c++ -target x86_64-windows-gnu -shared -O2 build/*.o build/third/*.o build/libViceHook.a -luser32 -lgdi32 -lgdiplus -ld3d12 -ldxgi -ld3dcompiler_47 -lole32 -lwindowscodecs -o build/PureKerosene.asi
+ls -la build/PureKerosene.asi

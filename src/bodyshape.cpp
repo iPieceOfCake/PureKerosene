@@ -1962,7 +1962,7 @@ int buildMenu() {
     };
     ui::get(g_root).rebuild = [](ui::Menu& m) {
         m.info("Character", "Body Shape changes the story character you play, Jason or Lucia, each with their own settings (kept in "
-                            "Kerosene\\bodyshape.ini and put back every time you play them).", [] { return status(); });
+                            "PureKerosene\\bodyshape.ini and put back every time you play them).", [] { return status(); });
         if (!header(m)) return;
         Shape& s = cur();
         g_macro[0] = avgOf(s, 1);

@@ -179,23 +179,24 @@ int buildMenu() {
         .link("About", about, "Version, credits and licences.");
 
     ui::get(layoutM)
+        .link("Text & Font", textM, dx12 ? "Font, text size, text shadow and the EXP badges."
+                                          : "Needs Render In DX12 (Render & Experimental), then a restart of the game.");
+    if (!dx12) ui::get(layoutM).na();
+    ui::get(layoutM)
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds a red and green banner and a candy-cane title bar. "
-              "Custom themes: drop a .ini file in Kerosene\\themes and it's listed here (see themes\\README.txt). "
+              "Custom themes: drop a .ini file in PureKerosene\\themes and it's listed here (see themes\\README.txt). "
               "A theme file you're editing is re-read as soon as you save it.", persist)
-        .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
-            int n = ui::reloadThemes();
-            util::notify("%d custom theme%s found", n, n == 1 ? "" : "s");
-        })
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Mute Game Input While Menu Is Open", &s.muteInput,
                 "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
                 "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
-        .link("Text & Font", textM, dx12 ? "Font, text size, text shadow and the EXP badges."
-                                          : "Needs Render In DX12 (Render & Experimental), then a restart of the game.");
-    if (!dx12) ui::get(layoutM).na();
+        .action("Reload Themes", "Re-scan PureKerosene\\themes for theme files (also done every time the menu opens).", [] {
+            int n = ui::reloadThemes();
+            util::notify("%d custom theme%s found", n, n == 1 ? "" : "s");
+        });
 
     ui::get(renderM)
         .toggle("Experimental Options", &s.experimental,
@@ -216,9 +217,21 @@ int buildMenu() {
                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
                 })
         .exp();
+    ui::get(renderM).action("Reload Plugins",
+            "Unloads every plugin in the mods folder and loads it again (what ViceHook's Insert key did; this ViceHook build has "
+            "no Insert key). PureKerosene restarts with it: if Render In DX12 is on and can't carry over, the menu goes back to "
+            "ViceHook's overlay until you restart the game.",
+            [] {
+                typedef void(__cdecl * ReloadFn)();
+                HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
+                const auto reload = vh ? reinterpret_cast<ReloadFn>(GetProcAddress(vh, "reloadPlugins")) : nullptr;
+                if (!reload) return util::notify("Needs the PureKerosene build of ViceHook (open ViceHook's console with ` and type reload)");
+                util::notify("Reloading the plugins...");
+                reload();
+            });
 
     ui::get(maintM)
-        .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
+        .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the PureKerosene folder.", [] {
             models::load();
             bookmarks::load();
             locations::load();
@@ -445,7 +458,7 @@ int buildMenu() {
             if (names[i] == st.font) s_fontChoice = int(i);
         m.list("Font", &s_fontChoice, names,
                "The menu's font. "
-               "Segoe UI Semibold looks like the overlay. Add your own: put a .ttf or .otf file in Kerosene\\fonts.",
+               "Segoe UI Semibold looks like the overlay. Add your own: put a .ttf or .otf file in PureKerosene\\fonts.",
                [] {
                    if (s_fontChoice >= 0 && s_fontChoice < int(names.size())) ui::settings.font = names[size_t(s_fontChoice)];
                    save();

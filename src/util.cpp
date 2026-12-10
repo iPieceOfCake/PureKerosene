@@ -28,7 +28,7 @@ void log(const char* f, ...) {
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), f, ap);
     va_end(ap);
-    logLine((std::string("[Kerosene] ") + buf).c_str());
+    logLine((std::string("[PureKerosene] ") + buf).c_str());
 }
 
 void notify(const char* f, ...) {
@@ -38,7 +38,7 @@ void notify(const char* f, ...) {
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
     va_end(ap);
-    logLine((std::string("[Kerosene] ") + buf).c_str());
+    logLine((std::string("[PureKerosene] ") + buf).c_str());
     if (!ui::settings.cleanMode) toasts::push(buf);
 }
 
@@ -211,11 +211,14 @@ std::wstring moduleDir() {
 std::wstring dataDir() {
     static std::wstring dir;
     if (dir.empty()) {
-        dir = moduleDir() + L"Kerosene\\";
-        // Before the Kerosene rename the folder was ViceVI: move it so settings, bookmarks and outfits carry over.
-        const std::wstring old = moduleDir() + L"ViceVI";
-        if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES)
-            MoveFileW(old.c_str(), dir.substr(0, dir.size() - 1).c_str());
+        dir = moduleDir() + L"PureKerosene\\";
+        // The folder was Kerosene before the PureKerosene rename, and ViceVI before that: move it so settings, binds,
+        // bookmarks and outfits carry over.
+        for (const wchar_t* oldName : {L"Kerosene", L"ViceVI"}) {
+            const std::wstring old = moduleDir() + oldName;
+            if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES)
+                MoveFileW(old.c_str(), dir.substr(0, dir.size() - 1).c_str());
+        }
         CreateDirectoryW(dir.c_str(), nullptr);
     }
     return dir;

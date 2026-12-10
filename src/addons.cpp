@@ -1019,7 +1019,7 @@ void rebuildLimits(ui::Menu& m) {
 
 void rebuildSettings(ui::Menu& m) {
     m.toggle("Addons Enabled", &g_cfg.enabled, "Master switch. Off: every addon is stopped and none is started.", [] { setMaster(); });
-    m.toggle("Save Addon Values", &g_cfg.saveValues, "Remember the values an addon asked to keep (in its folder under mods\\Kerosene\\addons), and give them back next time. Off: they start from the addon's own defaults.", [] { settingsm::save(); });
+    m.toggle("Save Addon Values", &g_cfg.saveValues, "Remember the values an addon asked to keep (in its folder under mods\\PureKerosene\\addons), and give them back next time. Off: they start from the addon's own defaults.", [] { settingsm::save(); });
     m.action("Rescan Addons", "Look for newly loaded addons now (otherwise Kerosene looks a few times after the game starts, then every 2 minutes).", [] {
         const size_t before = g_addons.size();
         instance::rescan();

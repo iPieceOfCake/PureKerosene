@@ -69,7 +69,7 @@ uint64_t modelKey(const std::string& name);   // the game's 64-bit model key: Mu
 std::string toUtf8(const std::wstring& w);
 std::wstring toWide(const std::string& s);
 bool fileExists(const std::wstring& p);
-std::wstring moduleDir();                      // folder of Kerosene.asi (the mods folder)
+std::wstring moduleDir();                      // folder of PureKerosene.asi (the mods folder)
 std::wstring dataDir();                        // <mods>\Kerosene\  (created on first use)
 std::vector<std::string> readLines(const std::wstring& path);
 bool writeFile(const std::wstring& path, const std::string& text);

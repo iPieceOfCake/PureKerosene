@@ -1,0 +1,51 @@
+diff --git a/src/console.cpp b/src/console.cpp
+index 69ac1a6..963f6b3 100644
+--- a/src/console.cpp
++++ b/src/console.cpp
+@@ -493,7 +493,7 @@ void help() {
+              "info NAME             a native's parameters, id, address and confidence",
+              "trace NAME|PREFIX*|0xID   log the game's own calls to it into ViceTrace.log",
+              "trace count [seconds] count calls to every native (default 10 s); trace: status; untrace: stop",
+-             "reload                reload the plugins (also the Insert key)",
++             "reload                reload the plugins",
+              "# text                a note in ViceConsole.log      clear: empty this screen",
+          })
+         print(s, kDim);
+diff --git a/src/core.cpp b/src/core.cpp
+index f14492f..b7fb55e 100644
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -279,9 +279,9 @@ void pollKeyboard() {
+         }
+         if (down == (g_keyWas[vk] != 0)) continue;
+         g_keyWas[vk] = down;
+-        // ViceHook's own keys: ` (left of 1) opens the console, Insert reloads the plugins.
++        // ViceHook's own key: ` (left of 1) opens the console. PureKerosene build: no Insert hotkey (a stray press reloaded
++        // every plugin); reload from the console (reload) or a plugin's call to reloadPlugins().
+         if (down && vk == VK_OEM_3) { consoleToggle(); continue; }
+-        if (down && vk == VK_INSERT) { requestReload(); continue; }
+         if (consoleOpen()) {
+             if (down) consoleKey(vk);
+             continue;
+@@ -646,7 +646,7 @@ DWORD WINAPI start(void*) {
+     }
+     AddDllDirectory(g_dir.c_str());
+     loadPlugins();
+-    vhLog("ready: ` opens the console, Insert reloads the plugins");
++    vhLog("ready: ` opens the console (PureKerosene build: no Insert reload hotkey; console: reload)");
+     return 0;
+ }
+ 
+@@ -658,6 +658,12 @@ DWORD WINAPI start(void*) {
+ void requestReload() { g_reload = true; }
+ bool nativeHooked(uint64_t id) { return id == kPlayerPedId; }
+ 
++// PureKerosene build: a plugin can ask for the reload the Insert key used to do (at the end of this tick).
++VH_API void reloadPlugins() {
++    vhLog("reload asked for by a plugin");
++    requestReload();
++}
++
+ VH_API void scriptRegister(HMODULE module, void (*main)()) {
+     std::lock_guard<std::mutex> lock(g_scriptsLock);
+     g_pending.push_back(new Script{module, main});
