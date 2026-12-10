@@ -153,6 +153,11 @@ void reset();
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
 // Money paid by the game itself (cashpay.cpp, build 1.0.2.1): BuckMe from "Unknown", pocket cash with the cash sound.
+// Diagnostic (moneytrace.cpp): logs every money transaction the game commits. Off by default.
+namespace moneytrace {
+extern bool g_enabled;
+void set(bool on);
+}
 namespace cashpay {
 bool supported();
 bool buckMe(int64_t amount);      // amount > 0; larger than $16,000,000 goes as several payments
