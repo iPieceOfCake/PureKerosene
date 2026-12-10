@@ -44,6 +44,7 @@ std::mutex g_frameMx;
 std::vector<Cmd> g_ready;
 std::atomic<double> g_readyAt{0};
 std::atomic<bool> g_active{false}, g_drawing{false};
+std::atomic<bool> g_starting{false};  // the setting is on and the hooks are being put on (start() to the end of setup())
 
 // ---- the menu font: one TTF, read for measuring (menu thread) and baked by ImGui (render thread) ----
 // Sizes follow ViceHook's drawText: `size` is the em height as a fraction of the window; the text box top is the
@@ -377,7 +378,7 @@ void bake() {
     std::shared_ptr<FontInfo> fi;
     {
         std::lock_guard<std::mutex> lk(g_fontMx);
-        if (!g_font) g_font = loadFont("C:\\Windows\\Fonts\\segoeuisb.ttf");  // no font picked yet: ViceHook's look
+        if (!g_font) g_font = loadFont("C:\\Windows\\Fonts\\seguisb.ttf");  // no font picked yet: ViceHook's look
         fi = g_font;
     }
     g_bakedFont = fi;
@@ -620,6 +621,7 @@ DWORD WINAPI setup(LPVOID) {
         hr = fac->CreateSwapChainForHwnd(q, hwnd, &sd, nullptr, nullptr, &sc);
     }
     if (FAILED(hr)) {
+        g_starting = false;
         util::log("gfx: could not make the DX12 objects to find the hooks (%08lX): the menu stays on ViceHook's overlay", (unsigned long)hr);
     } else {
         void** scVt = *reinterpret_cast<void***>(sc);
@@ -631,6 +633,7 @@ DWORD WINAPI setup(LPVOID) {
                         MH_CreateHook(fVt[10], (void*)&hkCreateSC, (void**)&oCreateSC) == MH_OK &&
                         MH_CreateHook(fVt[15], (void*)&hkCreateSCHwnd, (void**)&oCreateSCHwnd) == MH_OK && MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
         g_active = ok;
+        g_starting = false;
         util::log("gfx: hooks %s", ok ? "on: the menu is drawn inside the game's frame" : "FAILED: the menu stays on ViceHook's overlay");
     }
     if (sc) sc->Release();
@@ -651,9 +654,11 @@ bool settingOn() {
 void start() {
     if (!settingOn()) return;
     loadChains();
+    g_starting = true;
     // a thread of its own: the hooks must be on before the game makes its swap chain, and DllMain can't make D3D objects
     HANDLE t = CreateThread(nullptr, 0, setup, nullptr, 0, nullptr);
     if (t) CloseHandle(t);
+    else g_starting = false;
 }
 
 void stop() {
@@ -666,7 +671,7 @@ void stop() {
     g_drawing = false;
 }
 
-bool active() { return g_active.load(); }
+bool active() { return g_active.load() || g_starting.load(); }
 bool drawing() { return g_active.load() && g_drawing.load(); }
 bool recording() { return tl_in; }
 

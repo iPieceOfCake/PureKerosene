@@ -12,7 +12,7 @@ index 69ac1a6..963f6b3 100644
           })
          print(s, kDim);
 diff --git a/src/core.cpp b/src/core.cpp
-index f14492f..b7fb55e 100644
+index f14492f..5d72963 100644
 --- a/src/core.cpp
 +++ b/src/core.cpp
 @@ -279,9 +279,9 @@ void pollKeyboard() {
@@ -27,7 +27,19 @@ index f14492f..b7fb55e 100644
          if (consoleOpen()) {
              if (down) consoleKey(vk);
              continue;
-@@ -646,7 +646,7 @@ DWORD WINAPI start(void*) {
+@@ -598,9 +598,8 @@ void reloadPlugins() {
+     g_plugins.clear();
+     vhLog("plugins unloaded (%zu), loading them again", before);
+     size_t after = loadPlugins();
+-    char msg[96];
+-    snprintf(msg, sizeof(msg), "Plugins reloaded: %zu unloaded, %zu loaded", before, after);
+-    showNotification(msg);
++    // PureKerosene build: no "Plugins reloaded" notification of ViceHook's own (PureKerosene shows its own); the log keeps it
++    vhLog("plugins reloaded: %zu unloaded, %zu loaded", before, after);
+ }
+ 
+ DWORD WINAPI start(void*) {
+@@ -646,7 +645,7 @@ DWORD WINAPI start(void*) {
      }
      AddDllDirectory(g_dir.c_str());
      loadPlugins();
@@ -36,7 +48,7 @@ index f14492f..b7fb55e 100644
      return 0;
  }
  
-@@ -658,6 +658,12 @@ DWORD WINAPI start(void*) {
+@@ -658,6 +657,12 @@ DWORD WINAPI start(void*) {
  void requestReload() { g_reload = true; }
  bool nativeHooked(uint64_t id) { return id == kPlayerPedId; }
  

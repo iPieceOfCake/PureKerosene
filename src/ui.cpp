@@ -261,7 +261,7 @@ void watchTheme() {  // drawMenu only
 namespace {
 struct FontChoice { const char* name; const wchar_t* file; };
 const FontChoice kFonts[] = {
-    {"Segoe UI Semibold", L"segoeuisb.ttf"},  // what ViceHook's overlay looks like
+    {"Segoe UI Semibold", L"seguisb.ttf"},  // what ViceHook's overlay looks like
     {"Segoe UI", L"segoeui.ttf"},
     {"Segoe UI Bold", L"segoeuib.ttf"},
     {"Bahnschrift", L"bahnschrift.ttf"},
@@ -300,7 +300,7 @@ std::vector<std::string> fontNames() {
 }
 
 void applyFont() {
-    if (!gfx::active()) return;
+    // stored even before the renderer is up (after a plugin reload this runs before the hooks are on)
     if (!gfx::setFont(util::toUtf8(fontPath(settings.font))) && settings.font != kFonts[0].name)
         gfx::setFont(util::toUtf8(windowsFonts() + kFonts[0].file));
 }
@@ -839,7 +839,7 @@ static void overlayWatch(double now, bool open) {
 }
 
 static void updateInput(double now) {
-    overlayWatch(now, isOpen());
+    if (!gfx::active()) overlayWatch(now, isOpen());  // ViceHook's overlay is only used without Render In DX12
     pollPad();
     for (int k = 0; k < 256; ++k) {
         g_pressedNow[k] = g_presses[k] > 0;
