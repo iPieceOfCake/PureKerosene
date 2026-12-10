@@ -169,6 +169,8 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
+    mutable float optW = -1.f;           // List: the widest option, measured once (the selector's width)
+    mutable size_t optN = 0;
     mutable std::string vcache;          // value() as of the last script tick (what the smooth menu draws)
     bool bold = false;                   // label and value drawn bold
     std::string bindId;                  // Action rows: "<page>|<label>", the key a player can bind to it

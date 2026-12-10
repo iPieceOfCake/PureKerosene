@@ -410,21 +410,9 @@ void addItems(int menu) {
     ui::get(menu)
         .info("Current Weather", "What the game shows now. While it changes, the weather it is turning into.", [] {
             const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
-            return prev == next ? displayNameOf(next) : "to " + displayNameOf(next);  // short: it has to fit the row
+            return prev == next ? displayNameOf(next) : displayNameOf(prev) + " to " + displayNameOf(next);
         })
         .link("Weather", types, "Every weather type of the game: everyday, classic, seasonal and mission weathers.")
-        .list("Rain", &g_rain, std::vector<std::string>(std::begin(kRainNames), std::end(kRainNames)),
-              "Rain on top of any weather, through the game's own rain modules. Weather Decides hands it back. Rain "
-              "and Snow take turns.",
-              [] { setRain(g_rain); })
-        .list("Wind", &g_wind, std::vector<std::string>(std::begin(kWindNames), std::end(kWindNames)),
-              "Wind speed: trees, flags, waves. Weather Decides hands it back.",
-              [] { MISC::SET_WIND_SPEED(kWind[g_wind]); })
-        .list("Snow", &g_snowSel, snowNames,
-              "GTA VI has no falling snow of its own: this is its hail effect (white flakes falling) on a rainy sky, "
-              "with the game's snow level for snow on cars and specks on the grass. Off goes back to the weather before.",
-              [] { if (g_snowSel) snowOn(g_snowSel); else snowOff(); })
-        .action("Snow Day", "Heavy snow, straight away.", [] { snowOn(4); })
         .toggle("Keep This Weather", &g_keep,
                 "Also stops the game's weather updates, and puts the weather back at once if a mission or script "
                 "changes it.",
@@ -437,6 +425,18 @@ void addItems(int menu) {
                         if (util::joaat(kTypes[i].id) == now) return apply(i);
                     apply(g_main.empty() ? 0 : g_main[size_t(g_sel)]);
                 })
+        .list("Rain", &g_rain, std::vector<std::string>(std::begin(kRainNames), std::end(kRainNames)),
+              "Rain on top of any weather, through the game's own rain modules. Weather Decides hands it back. Rain "
+              "and Snow take turns.",
+              [] { setRain(g_rain); })
+        .list("Wind", &g_wind, std::vector<std::string>(std::begin(kWindNames), std::end(kWindNames)),
+              "Wind speed: trees, flags, waves. Weather Decides hands it back.",
+              [] { MISC::SET_WIND_SPEED(kWind[g_wind]); })
+        .list("Snow", &g_snowSel, snowNames,
+              "GTA VI has no falling snow of its own: this is its hail effect (white flakes falling) on a rainy sky, "
+              "with the game's snow level for snow on cars and specks on the grass. Off goes back to the weather before.",
+              [] { if (g_snowSel) snowOn(g_snowSel); else snowOff(); })
+        .action("Snow Day", "Heavy snow, straight away.", [] { snowOn(4); })
         .action("Lightning Strike", "A lightning flash and thunder, now.", [] { MISC::FORCE_LIGHTNING_FLASH(); })
         .action("Back to Normal Weather", "Hands the weather, rain, wind and snow back to the game.", [] { backToNormal(); });
 }

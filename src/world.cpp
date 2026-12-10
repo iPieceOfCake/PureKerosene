@@ -373,8 +373,9 @@ int buildTime() {
         for (int h = 0; h < 24; ++h) hours.push_back(hourText(h));
         static int s_format = 0;
         s_format = ui::settings.clock12 ? 1 : 0;
-        m.list("Time of Day", &g_hour, hours, "Scrub the clock: the game follows as you scroll.", [] { setClock(g_hour, g_minute); })
-            .integer("Minute", &g_minute, 0, 59, 1, ":%02d", "Fine-tune the minute.", [] { setClock(g_hour, g_minute); })
+        m.list("Hour", &g_hour, hours, "Scrub the clock: the game follows as you scroll.", [] { setClock(g_hour, g_minute); })
+            .integer("Minute", &g_minute, 0, 59, 1, "%02d", "Fine-tune the minute.", [] { setClock(g_hour, g_minute); })
+            .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
             .action("Morning", "Sets the clock to 7 in the morning.", [] { setClock(7, 0); })
             .val([] { return clockText(7, 0); })
             .action("Noon", "Sets the clock to midday.", [] { setClock(12, 0); })
@@ -389,7 +390,6 @@ int buildTime() {
                       settingsm::save();
                       ui::refresh();
                   })
-            .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
             .list("Slow Motion Preset", &g_speedPreset, names(kSpeedNames), "Game speed presets.", [] { g_speed = kSpeeds[g_speedPreset]; })
             .real("Game Speed", &g_speed, 0.1f, 1.0f, 0.05f, "%.2fx", "Fine control of game speed (MISC::SET_TIME_SCALE, held every frame).");
     };

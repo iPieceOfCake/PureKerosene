@@ -1432,7 +1432,7 @@ float badge(const char* txt, float right, float cy, uint32_t col) {
 }
 
 // Draws the right side of a row; returns where the label must end.
-float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+float drawValue(const Item& it, float right, float rowY, float cy, bool sel, float labelX = -1.f) {
     const uint32_t acc = accent();
     float end = right;
     if (it.badge == Badge::NA) {
@@ -1467,7 +1467,13 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         break;
     }
     case Type::List: {
-        float bw = th::ListBoxW, bx = right - bw;
+        // The same width as the number selectors, so the rows line up; wider only when an option wouldn't fit in it.
+        if (it.optN != it.opts.size() || it.optW < 0.f) {
+            float mw = 0.f;
+            for (const std::string& o : it.opts) mw = std::max(mw, estW(i18n::tr(o), th::TextRow));
+            it.optW = mw, it.optN = it.opts.size();
+        }
+        float bw = it.optW + PX(30) <= th::SliderBoxW ? th::SliderBoxW : th::ListBoxW, bx = right - bw;
         uint32_t chev = sel ? acc : th::TextMuted;
         text("<", bx, cy, th::TextRow, chev, 0);
         text(">", right, cy, th::TextRow, chev, 2);
@@ -1493,7 +1499,10 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
             if (bk) v = "[" + bindKeyName(bk) + "]";
         }
         if (!v.empty()) {
-            v = fit(v, th::ListBoxW + PX(20), th::TextRow);
+            // as much of the row as the label leaves (Current Weather: "Clear (Spring) to Sunny (Spring)")
+            float room = th::ListBoxW + PX(20);
+            if (labelX >= 0.f) room = std::max(room, right - labelX - estW(i18n::tr(it.label), th::TextRow) - PX(16));
+            v = fit(v, room, th::TextRow);
             text(v, right, cy, th::TextRow, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
             end = right - estW(v, th::TextRow) - PX(8);
         }
@@ -1656,7 +1665,7 @@ void drawMenu() {
             if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
             float lx = x + th::PadX + (sel ? PX(4) : 0.f);
             tl_bold = it.bold;
-            float end = drawValue(it, right, rowY, cy, sel);
+            float end = drawValue(it, right, rowY, cy, sel, lx);
             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
             if (it.type == Type::Info && !sel && !it.bold) col = th::TextDim;
             text(fit(it.label, end - lx, th::TextRow), lx, cy, th::TextRow, col, 0);
@@ -1978,7 +1987,7 @@ void runSearch(const std::string& typed) {
 }  // namespace
 
 void openSearchNow() {
-    textInput("Search options:", g_searchQ, [](const std::string& q) { runSearch(q); });
+    textInput("Search:", g_searchQ, [](const std::string& q) { runSearch(q); });
 }
 
 // A bound key pressed with the menu closed runs its row (the row's own function, as if selected).
