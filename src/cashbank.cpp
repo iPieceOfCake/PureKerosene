@@ -80,14 +80,17 @@ void report(Account a, wallet::Result r, int64_t before, int64_t after, const ch
 // Gains in BuckMe and pocket cash go through the game's own payments, so they show the way the game's own money does:
 // BuckMe with a notice and an "Unknown" entry in the app, pocket cash with the cash sound and the counter. Both update
 // the HUD at once. False: not available, so the caller edits the balance directly.
+// The most one add pays in: pocket cash $20,000; BuckMe its account limit ($1,000,000 at most). What the account
+// can't hold is the game's to handle, as with any payment.
+int64_t addLimit(Account a) { return a == Pocket ? wallet::kWalletCap : wallet::kBuckMeCap; }
+
 bool payInto(Account a, int64_t amount) {
     if (a == Stash || !cashpay::supported()) return false;
-    const int64_t room = std::max<int64_t>(0, cap(a) - current(a));
-    if (room <= 0) { util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str()); return true; }
-    const int64_t pay = std::min(amount, room);
+    const int64_t pay = std::min(amount, addLimit(a));
+    if (pay <= 0) return true;
     if (!(a == Checking ? cashpay::buckMe(pay) : cashpay::pocket(pay))) return false;
     util::notify("%s: %s paid in", kAccountName[a], money(pay).c_str());
-    if (pay < amount) util::notify("%s holds at most %s here", kAccountName[a], money(cap(a)).c_str());
+    if (pay < amount) util::notify("%s takes at most %s at a time", kAccountName[a], money(addLimit(a)).c_str());
     return true;
 }
 
@@ -187,10 +190,11 @@ void build(ui::Menu& m) {
     const std::string note = ok ? " Game build 1.0.2.1 only. Changes to BuckMe and pocket cash go through the game itself (adding: a payment "
                                   "from Unknown or the cash sound; removing: the red minus), shown on the HUD at once."
                                 : " Not available: " + why + ".";
-    section(m, "LIVE STORY MODE BALANCES");
+    wallet::probeLimits();  // once a session, read-only: where the game keeps the account limits
+    section(m, "STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); });
     m.info("BuckMe Checking", "Your BuckMe checking account: the number on the HUD and at the top of the BuckMe app.", [] { const auto& b = balances(); return b.ok ? money(b.checking) : std::string("n/a"); });
-    m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); });
+    m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).bold();
     m.info("Family Savings", "The savings goal in the BuckMe app. Shown only: it can't be added to or removed here.", [] {
         const auto& b = balances();
         return !b.ok ? std::string("n/a") : b.family >= 0 ? money(b.family) : std::string("n/a");
@@ -210,8 +214,10 @@ void build(ui::Menu& m) {
                  [v] { addTo(Account(g_account), v); });
         if (!ok) m.na();
     }
-    m.action("Set Exact Cash... (" + std::string(kAccountName[a]) + ")", "Type the amount " + std::string(kAccountName[a]) + " should hold." + note,
-             [] { askAmount("Set the account to (whole dollars):", [](int64_t v) { setTo(Account(g_account), v); }); });
+    m.action("Add Custom Cash... (" + std::string(kAccountName[a]) + ")",
+             "Type an amount to add. Pocket cash takes at most $20,000 at a time, BuckMe at most its account limit "
+             "($1,000,000 at the most); a larger amount is brought down to it." + note,
+             [] { askAmount("Add (whole dollars):", [](int64_t v) { addTo(Account(g_account), v); }); });
     if (!ok) m.na();
 
     section(m, "REMOVE WEALTH");

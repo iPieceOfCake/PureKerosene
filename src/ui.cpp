@@ -485,6 +485,7 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
 Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+Menu& Menu::bold() { if (!items.empty()) items.back().bold = true; return *this; }
 
 static void runRebuild(int id) {
     std::lock_guard<std::recursive_mutex> lk(g_uiMx);
@@ -1019,6 +1020,7 @@ void rect(float x, float y, float w, float h, uint32_t c) {
 }
 
 float textScale() { return float(std::max(70, std::min(150, settings.textScale))) / 100.f; }
+thread_local bool tl_bold = false;  // set while a bold row is drawn
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
     if ((c & 0xFFu) == 0 || s.empty()) return;
@@ -1030,6 +1032,7 @@ void text(const std::string& s, float x, float cy, float size, uint32_t c, int a
         if (a) drawText(s.c_str(), x + 1.5f / g_winW, y + 1.5f / g_winH, size, (th::Shadow & 0xFFFFFF00u) | a, align);
     }
     drawText(s.c_str(), x, y, size, c, align);
+    if (tl_bold) drawText(s.c_str(), x + std::max(1.f / g_winW, size * 0.045f * (g_winH / g_winW)), y, size, c, align);
 }
 
 namespace {
@@ -1520,10 +1523,12 @@ void drawMenu() {
             float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
             if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
             float lx = x + th::PadX + (sel ? PX(4) : 0.f);
+            tl_bold = it.bold;
             float end = drawValue(it, right, rowY, cy, sel);
             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
-            if (it.type == Type::Info && !sel) col = th::TextDim;
+            if (it.type == Type::Info && !sel && !it.bold) col = th::TextDim;
             text(fit(it.label, end - lx, th::TextRow), lx, cy, th::TextRow, col, 0);
+            tl_bold = false;
         }
         if (scroll) {
             float tx = x + w - PX(7), ty = y + PY(4), tH = listH - PY(8);

@@ -169,6 +169,7 @@ struct Item {
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
     mutable std::string vcache;          // value() as of the last script tick (what the smooth menu draws)
+    bool bold = false;                   // label and value drawn bold
     std::string bindId;                  // Action rows: "<page>|<label>", the key a player can bind to it
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
@@ -194,6 +195,7 @@ struct Menu {
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
+    Menu& bold();                      // the last item's label and value in bold
 };
 
 int create(const char* title, const char* image = nullptr);

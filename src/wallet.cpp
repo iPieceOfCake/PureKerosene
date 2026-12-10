@@ -398,6 +398,67 @@ Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks) {
     return Result::Ok;
 }
 
+// Diagnostic, read-only, once a session: where are the account limits (pocket cash $20,000; BuckMe 100,000 on this save,
+// up to 1,000,000 later)? Searches the currency definitions, the cash items and their item definitions, two pointers
+// deep, for those numbers (as int32, int64 or float) and logs where they sit.
+namespace {
+int g_limitLines = 0;
+void searchLimits(const char* what, uint64_t p, int depth, std::string path) {
+    if (g_limitLines > 80) return;
+    uint8_t buf[0x180];
+    if (!p || !peek(p, buf, sizeof buf)) return;
+    static const int64_t kWanted[] = {20000, 100000, 1000000};
+    for (size_t o = 0; o + 4 <= sizeof buf; o += 4) {
+        int32_t i32; float f32; memcpy(&i32, buf + o, 4); memcpy(&f32, buf + o, 4);
+        int64_t i64 = 0; if (o + 8 <= sizeof buf && (o % 8) == 0) memcpy(&i64, buf + o, 8);
+        for (int64_t w : kWanted) {
+            if (i32 == w) ++g_limitLines, util::log("cash limits: %s %s+0x%zX = %lld (int32)", what, path.c_str(), o, (long long)w);
+            else if ((o % 8) == 0 && i64 == w) ++g_limitLines, util::log("cash limits: %s %s+0x%zX = %lld (int64)", what, path.c_str(), o, (long long)w);
+            else if (f32 == float(w)) ++g_limitLines, util::log("cash limits: %s %s+0x%zX = %lld (float)", what, path.c_str(), o, (long long)w);
+        }
+    }
+    if (depth <= 0) return;
+    for (size_t o = 0; o + 8 <= sizeof buf; o += 8) {
+        uint64_t q; memcpy(&q, buf + o, 8);
+        if (q < 0x10000 || (q >> 47) || q == p) continue;
+        char sub[40]; snprintf(sub, sizeof sub, "->[+0x%zX]", o);
+        searchLimits(what, q, depth - 1, path + sub);
+    }
+}
+}  // namespace
+
+void probeLimits() {
+    static bool done = false;
+    if (done || g_faulted || !check()) return;
+    done = true;
+    uint64_t ped = 0;
+    if (!guardedPed(&ped)) { done = false; return; }
+    struct B { const char* name; uint32_t hash; };
+    const B buckets[] = {{"wallet", 0x96F2DE61u}, {"bank", 0x545AA73Au}, {"savings", 0x54A4FBDBu}, {"stash", 0xA1768710u}};
+    __try {
+        for (const B& b : buckets) {
+            const uint64_t def = reinterpret_cast<uint64_t>(reinterpret_cast<CurrencyDefFn>(g_base + kCurrencyDefRva)(b.hash));
+            uint8_t raw[24] = {};
+            if (def && peek(def, raw, sizeof raw)) {
+                char hx[100]; int n = 0;
+                for (int i = 0; i < 24; i += 4) n += snprintf(hx + n, sizeof hx - n, " %08X", *reinterpret_cast<uint32_t*>(raw + i));
+                util::log("cash limits: %s definition %llX:%s", b.name, (unsigned long long)def, hx);
+            }
+            searchLimits(b.name, def, 2, "def");
+            Scan scan{};
+            scan.lookup = reinterpret_cast<ItemLookupFn>(g_base + kItemLookupRva);
+            if (guardedCollect(ped, b.hash, &scan) == 0)
+                for (uint32_t k = 0; k < scan.count && k < 2; ++k) {
+                    char path[24]; snprintf(path, sizeof path, "item%u", k);
+                    searchLimits(b.name, scan.items[k], 2, path);
+                }
+        }
+        util::log("cash limits: search done");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        util::log("cash limits: the search faulted (nothing changed)");
+    }
+}
+
 Result balances(int64_t out[4]) {
     if (g_faulted) return Result::Faulted;
     if (!check()) return Result::Unsupported;
@@ -420,6 +481,7 @@ bool supported(std::string* why) {
 }
 Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
 Result probe(uint32_t, std::vector<int64_t>*) { return Result::Unsupported; }
+void probeLimits() {}
 Result balances(int64_t*) { return Result::Unsupported; }
 Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }

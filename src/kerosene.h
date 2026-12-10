@@ -167,12 +167,13 @@ bool pocket(int64_t amount);      // pocket cash, the game's "give this characte
 namespace wallet {
 enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };
 enum class Bucket { Wallet, Bank, Stash };  // the game's three money containers; BuckMe is one of Bank / Stash (research\cash\NOTES.md)
-constexpr int64_t kBuckMeCap = 999999999;  // the most Kerosene puts in BuckMe (VISE's cap; the game's own account limits only apply to deposits)
+constexpr int64_t kBuckMeCap = 1000000;    // BuckMe's hard ceiling at any point of the game (the account's own limit grows to it)
 constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game at $20,000 per character; above it, shops reject purchases
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
-Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);  // diagnostic: every cash stack of the currency container with this name hash (Invalid: no such container)
+Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);
+void probeLimits();     // diagnostic, read-only: logs where 20,000 / 100,000 / 1,000,000 sit in the currency definitions (once a session)  // diagnostic: every cash stack of the currency container with this name hash (Invalid: no such container)
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter
 // Wallet: capped at kWalletCap (a larger amount is cut to it). Bank (BuckMe): the game's whole bank balance, up to kBuckMeCap; Set lowers other bank stacks (savings) if needed.
