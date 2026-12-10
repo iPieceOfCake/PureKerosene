@@ -860,7 +860,7 @@ void fillApi(Addon& a) {
     t.kerosene_minor = KEROSENE_VERSION_MINOR;
     t.kerosene_patch = KEROSENE_VERSION_PATCH;
     t.game_build = getGameVersion();
-    t.kerosene_version = KEROSENE_VERSION_STRING;
+    t.kerosene_version = PUREKEROSENE_VERSION;
     t.context = &a;
     t.register_tick = api_register_tick;
     t.unregister_addon = api_unregister_addon;

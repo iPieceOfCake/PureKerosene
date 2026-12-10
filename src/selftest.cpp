@@ -24,7 +24,7 @@ uint64_t pickPedModel() {
 void run() {
     g_pass = g_fail = 0;
     Ped me = game::me();
-    util::log("selftest: start (v%s)", KEROSENE_VERSION_STRING);
+    util::log("selftest: start (v%s)", PUREKEROSENE_VERSION);
 
     // ---- vehicle ----
     uint64_t vkey = util::modelKey("banshee");

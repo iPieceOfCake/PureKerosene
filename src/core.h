@@ -27,6 +27,7 @@
 
 #include "engine.h"
 #include "version.h"
+#include "purekerosene.h"
 
 // Xbox pad keys as ViceHook reports them (winuser.h guards these behind _WIN32_WINNT >= 0x0604).
 #ifndef VK_GAMEPAD_A
@@ -233,13 +234,10 @@ uint32_t accent2();
 struct Settings {
     float x = 0.030f, y = 0.070f, width = 0.250f;
     int accent = 5;             // Christmas (Limited), the holiday default
-    bool showLogo = true;
-    bool snow = true;           // Christmas (and themes with snow=1): falling snow in the banner
     float textNudge = 0.0f;
     bool experimental = true;   // allow features built on unverified natives
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
-    bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
     int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey()); -1: none (not for the menu key)
     // Notifications (Kerosene draws its own, sized to the text)

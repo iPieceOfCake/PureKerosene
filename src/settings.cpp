@@ -58,10 +58,7 @@ void load() {
     if (int t = ui::themeByFile(ini.get("theme_file")); t >= 0) s.accent = t;  // custom themes are kept by file name
     // The 2026 holiday edition starts in the Christmas theme once; a theme picked after that is kept.
     if (!ini.geti("holiday_2026", 0)) s.accent = ui::kChristmasAccent;
-    s.showLogo = ini.geti("show_logo", s.showLogo) != 0;
-    s.snow = ini.geti("snow", s.snow) != 0;
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
-    s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
@@ -116,10 +113,7 @@ void save() {
     ini.seti("accent", s.accent);
     ini.set("theme_file", ui::themeFile(s.accent));
     ini.seti("holiday_2026", 1);
-    ini.seti("show_logo", s.showLogo);
-    ini.seti("snow", s.snow);
     ini.seti("show_hints", s.showHints);
-    ini.seti("pricedown_headings", s.pricedown);
     ini.set("language", s.language.empty() ? "en-US" : s.language);
     ini.setf("text_nudge", s.textNudge);
     ini.seti("experimental", s.experimental);
@@ -158,49 +152,66 @@ int buildMenu() {
     g_languageChoice = s.language == "zh-CN" ? 1 : 0;
     auto persist = [] { save(); };
 
+    int layoutM = ui::create("Themes & Menu Layout", "themes_layout");
+    int renderM = ui::create("Render & Experimental", "render_experimental");
+    int maintM = ui::create("Maintenance", "maintenance");
+    // Text & Font works in the in-game renderer only (font, sizes and measuring come from it)
+    const bool dx12 = gfx::active();
+
     ui::get(id)
+        .list("Language", &g_languageChoice, i18n::languages(), "Saved to settings.ini; reload the plugin for the new language to take effect.", [] {
+            ui::settings.language = g_languageChoice == 1 ? "zh-CN" : "en-US";
+            save();
+            util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
+        })
+        .link("Themes & Menu Layout", layoutM, "Where the menu sits, how wide it is, its colours and themes, and the footer key hints.")
+        .link("Text & Font", textM, dx12 ? "Font, text size, text shadow and the EXP badges."
+                                          : "Needs Render In DX12 (Render & Experimental), then a restart of the game.");
+    if (!dx12) ui::get(id).na();
+    ui::get(id)
+        .link("Render & Experimental", renderM, "Experimental options, the menu on the pause screen and the in-game (DX12) renderer.")
+        .toggle("Clean Recording Mode", &s.cleanMode,
+                "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
+        .toggle("Mute Game Input While Open", &s.muteInput,
+                "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
+                "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
+        .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
+        .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
+        .link("Diagnostics", diag, "What this game build supports, checked live.")
+        .link("Maintenance", maintM, "Reload the data files, turn every effect off, reset the menu's look, or unload Kerosene.")
+        .link("About", about, "Version, credits and licences.");
+
+    ui::get(layoutM)
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
-        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds a red and green banner, falling snow and a candy-cane title bar. "
+        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds a red and green banner and a candy-cane title bar. "
               "Custom themes: drop a .ini file in Kerosene\\themes and it's listed here (see themes\\README.txt). "
               "A theme file you're editing is re-read as soon as you save it.", persist)
         .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, n == 1 ? "" : "s");
         })
-        .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
-        .toggle("Snow", &s.snow, "Falling snow in the banner on the Christmas theme (and custom themes with snow=1). Off: the menu is completely still while you aren't moving through it.", persist)
-        .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
-        .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
-        .list("Language", &g_languageChoice, i18n::languages(), "Saved to settings.ini; reload the plugin for the new language to take effect.", [] {
-            ui::settings.language = g_languageChoice == 1 ? "zh-CN" : "en-US";
-            save();
-            util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
-        })
-        .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
+        .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist);
+
+    ui::get(renderM)
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
-        .toggle("Clean Recording Mode", &s.cleanMode,
-                "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
-        .toggle("Mute Game Input While Open", &s.muteInput,
-                "While the menu is open the game gets no keyboard or controller input (your character stands still, no buttons reach the game), like Menyoo. "
-                "The keyboard is always blocked while the menu is open; this adds the controller.", persist)
-        .toggle("Menu On Pause Screen (EXP)", &s.pauseMenu,
-                "Experimental: lets the menu open and work while GTA's pause menu is open. Actions you pick there run when you resume. "
+        .toggle("Menu On Pause Screen", &s.pauseMenu,
+                "Lets the menu open and work while GTA's pause menu is open. Actions you pick there run when you resume. "
                 "Switching it on starts a small helper thread; if the game misbehaves, switch it off.", persist)
-        .toggle("Draw Menu Inside The Game (EXP)", &s.dx12Menu,
-                "Experimental: the menu is drawn inside the game's own picture (DX12) instead of ViceHook's overlay window, so it looks "
-                "the same on the pause screen, stays visible with another window in front, and shows images everywhere. "
+        .exp()
+        .toggle("Render In DX12", &s.dx12Menu,
+                "Draws the menu inside the game's own picture (DX12) instead of ViceHook's overlay window: the same look on the pause "
+                "screen, visible with another window in front, images everywhere, and the Text & Font settings. "
                 "Takes effect the next time the game starts.",
                 [] {
                     save();
                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
                 })
-        .link("Text & Font", textM, "Font, text size, text shadow and the EXP badges.")
-        .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
-        .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
-        .link("Diagnostics", diag, "What this game build supports, checked live.")
+        .exp();
+
+    ui::get(maintM)
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();
             bookmarks::load();
@@ -220,7 +231,7 @@ int buildMenu() {
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })
-        .action("Reset UI", "Default position, size and colours.", [] {
+        .action("Reset UI", "Default position, size, colours and text settings.", [] {
             ui::Settings keep = ui::settings;
             ui::settings = ui::Settings{};
             ui::settings.experimental = keep.experimental;
@@ -229,7 +240,9 @@ int buildMenu() {
             ui::settings.muteInput = keep.muteInput;
             ui::settings.pauseMenu = keep.pauseMenu;
             ui::settings.dx12Menu = keep.dx12Menu;
+            ui::settings.language = keep.language;
             save();
+            ui::applyFont();
             util::notify("Menu UI reset");
         })
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
@@ -247,8 +260,7 @@ int buildMenu() {
             extras::releaseInput();
             g_unloaded = true;
             util::notify("Kerosene unloaded");
-        })
-        .link("About", about, "Version, credits and licences.");
+        });
 
     // Hotkeys: press a row, then the new key (Esc cancels). Two hotkeys can't share a key.
     ui::get(keysM).rebuild = [](ui::Menu& m) {
@@ -361,7 +373,7 @@ int buildMenu() {
     }
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
-        m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        m.info(PUREKEROSENE_NAME, "Plugin version.", [] { return std::string("v" PUREKEROSENE_VERSION); })
             .info("Game Build", "Kerosene was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
                 uint32_t v = getGameVersion();
                 return v == KEROSENE_GAME_BUILD ? std::string(KEROSENE_GAME_BUILD_STR " (OK)") : util::fmt("%u (untested)", v);
@@ -394,7 +406,7 @@ int buildMenu() {
     };
 
     ui::get(about)
-        .info("Kerosene", "A story-mode menu for GTA VI under VIctory, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        .info(PUREKEROSENE_NAME, "Kerosene, customized by " PUREKEROSENE_AUTHOR ": a story-mode menu for GTA VI under VIctory, built on the ViceHook SDK.", [] { return std::string("v" PUREKEROSENE_VERSION); })
         .info("Target", "", [] { return std::string(KEROSENE_GAME_BUILD_STR); })
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
@@ -406,7 +418,8 @@ int buildMenu() {
         .info("Take Off Everything", "The game's MetaPed removal routine behind it: arcalone (github.com/arcalone), issue #13.")
         .info("Addons", "The addon API, other plugins' pages under Addons: NaVAWU (github.com/NaVAWU), pull request #30.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
-        .info("Offline Only", "Story mode only. Kerosene never touches online play.");
+        .info("Offline Only", "Story mode only. Kerosene never touches online play.")
+        .info("Customization", "Customized by " PUREKEROSENE_AUTHOR ".", [] { return std::string(PUREKEROSENE_AUTHOR); });
     // ---- Text & Font ----
     static int s_fontChoice = 0;
     ui::get(textM).rebuild = [](ui::Menu& m) {
@@ -417,13 +430,12 @@ int buildMenu() {
         for (size_t i = 0; i < names.size(); ++i)
             if (names[i] == st.font) s_fontChoice = int(i);
         m.list("Font", &s_fontChoice, names,
-               "The menu's font when Draw Menu Inside The Game is on (ViceHook's overlay always draws Segoe UI). "
+               "The menu's font. "
                "Segoe UI Semibold looks like the overlay. Add your own: put a .ttf or .otf file in Kerosene\\fonts.",
                [] {
                    if (s_fontChoice >= 0 && s_fontChoice < int(names.size())) ui::settings.font = names[size_t(s_fontChoice)];
                    save();
                    ui::applyFont();
-                   if (!gfx::active()) util::notify("The font is used when Draw Menu Inside The Game is on");
                });
         m.integer("Text Size", &st.textScale, 70, 150, 5, "%d%%",
                   "Every text in the menu, as a percentage of the theme's size. Rows keep their height. Notifications have their own size (Notifications).", [] { save(); });
@@ -433,12 +445,6 @@ int buildMenu() {
                  [] { save(); });
         m.real("Text Vertical Nudge", &st.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f",
                "Raise or lower text inside its rows if it sits off-centre on your setup.", [] { save(); });
-        m.toggle("Draw Menu Inside The Game (EXP)", &st.dx12Menu,
-                 "The same setting as on Menu Settings: the in-game renderer, needed for the font choice. Takes effect after a restart.",
-                 [] {
-                     save();
-                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
-                 });
     };
     return id;
 }

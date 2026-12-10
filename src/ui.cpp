@@ -47,7 +47,7 @@ const Accent kAccents[] = {
     {"Ocean Cyan", 0x2EE6FFFF, 0xFF3EA5FF},
     {"Sunset Drive", 0xFF8A3DFF, 0xFF3E7EFF},
     {"Miami Mint", 0x3CF5BEFF, 0x2EE6FFFF},
-    {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: red-green banner, snow, candy-cane title bar
+    {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: red-green banner, candy-cane title bar
 };
 
 // Everything a theme file (Kerosene\themes\*.ini) can set. X(variable, default, key in the theme file).
@@ -97,10 +97,10 @@ FILETIME g_appliedTime{};
 double g_nextWatch = 0;
 uint32_t g_acc = 0, g_acc2 = 0;
 struct ThemeLook {
-    bool snow = false, candy = false, stripes = true, bannerLines = true, site = true, version = true,
+    bool candy = false, stripes = true, bannerLines = true, version = true,
          pageTitles = true, selBar = true;
-    int logo = -1, banner = -1, background = -1, selection = -1, description = -1, footer = -1;
-    float logoAspect = 1.f, logoScale = 1.f, bannerAlpha = 1.f, backgroundAlpha = 1.f, selectionAlpha = 1.f;
+    int banner = -1, background = -1, selection = -1, description = -1, footer = -1;
+    float bannerAlpha = 1.f, backgroundAlpha = 1.f, selectionAlpha = 1.f;
 };
 ThemeLook g_look;
 std::map<std::string, int> g_texCache;
@@ -192,7 +192,7 @@ void applyTheme() {
     ini.load(path);
     g_appliedFile = ct.file;
     fileTime(path, &g_appliedTime);
-    // base: a built-in theme to start from (its accents; Christmas also brings snow and the candy cane)
+    // base: a built-in theme to start from (its accents; Christmas also brings the candy cane)
     int base = 0;
     const std::string b = util::lower(util::trim(ini.get("base")));
     for (int i = 0; i < kAccentCount; ++i)
@@ -200,7 +200,7 @@ void applyTheme() {
     g_acc = kAccents[base].primary;
     g_acc2 = kAccents[base].secondary;
     if (base == kChristmasAccent) {
-        g_look.snow = g_look.candy = true;
+        g_look.candy = true;
         th::BannerTop = 0x7A1426FF;
         th::BannerBottom = 0x0D2617FF;
     }
@@ -218,21 +218,17 @@ void applyTheme() {
     for (float* t : {&th::BannerH, &th::TitleH, &th::CrumbH, &th::RowH, &th::FooterRowH}) *t *= sizeScale;
     th::MaxVisible = std::max(4, std::min(20, ini.geti("rows_visible", th::MaxVisible)));
     auto flag = [&](const char* k, bool* v) { *v = ini.geti(k, *v ? 1 : 0) != 0; };
-    flag("snow", &g_look.snow);
     flag("candy_cane", &g_look.candy);
     flag("row_stripes", &g_look.stripes);
     flag("banner_lines", &g_look.bannerLines);
-    flag("show_site", &g_look.site);
     flag("show_version", &g_look.version);
     flag("page_title_images", &g_look.pageTitles);
     flag("selection_bar", &g_look.selBar);
-    g_look.logo = themeImage(ini, "logo_image", &g_look.logoAspect);
     g_look.banner = themeImage(ini, "banner_image");
     g_look.background = themeImage(ini, "background_image");
     g_look.selection = themeImage(ini, "selection_image");
     g_look.description = themeImage(ini, "description_image");
     g_look.footer = themeImage(ini, "footer_image");
-    g_look.logoScale = std::max(0.2f, std::min(1.5f, ini.getf("logo_scale", 1.f)));
     g_look.bannerAlpha = std::max(0.f, std::min(1.f, ini.getf("banner_image_opacity", 1.f)));
     g_look.backgroundAlpha = std::max(0.f, std::min(1.f, ini.getf("background_image_opacity", 1.f)));
     g_look.selectionAlpha = std::max(0.f, std::min(1.f, ini.getf("selection_image_opacity", 1.f)));
@@ -982,15 +978,6 @@ void text(const std::string& s, float x, float cy, float size, uint32_t c, int a
 }
 
 namespace {
-// Pricedown only has Latin glyphs.  UTF-8 text is rendered by ViceHook's normal
-// font instead, so translated headings remain visible when a non-English locale
-// is selected (and this also handles future locales without special casing them).
-bool hasNonAscii(const std::string& s) {
-    for (unsigned char c : s)
-        if (c >= 0x80) return true;
-    return false;
-}
-
 void textShadow(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     text(s, x + PX(1), cy + PY(1), size, th::Shadow, align);
     text(s, x, cy, size, c, align);
@@ -1119,103 +1106,11 @@ int loadTexture(const std::string& rel) {
     }
     return -1;
 }
-int g_logo = -2;
-float g_logoAspect = 1.f;
-int logoTex() {
-    if (g_logo == -2) {
-        g_logo = loadTexture("banner.png");
-        unsigned char hdr[24] = {};
-        if (FILE* f = _wfopen((util::dataDir() + L"banner.png").c_str(), L"rb")) {
-            fread(hdr, 1, sizeof(hdr), f);
-            fclose(f);
-        }
-        auto be32 = [&](int o) { return float(uint32_t(hdr[o]) << 24 | uint32_t(hdr[o + 1]) << 16 | uint32_t(hdr[o + 2]) << 8 | hdr[o + 3]); };
-        const float pw = be32(16), ph = be32(20);  // PNG IHDR
-        if (pw > 0.f && ph > 0.f) g_logoAspect = pw / ph;
-        else g_logo = -1;
-        util::log(g_logo >= 0 ? "banner.png loaded" : "Kerosene\\banner.png not found: drawing the wordmark");
-    }
-    return g_logo;
-}
 int titleTex(Menu& m) {
     if (m.tex == -2) m.tex = m.image.empty() ? -1 : loadTexture("titles\\" + m.image + ".png");
     return m.tex;
 }
 
-// ---- Pricedown headings: one PNG per character from Kerosene\pricedown (tools\make_pricedown_glyphs.py) ----
-namespace pd {
-enum Set { White, Gold };
-struct Glyph { float adv = 0.f, width = 0.f; int tex[2] = {-1, -1}; };
-Glyph g_glyphs[128];
-std::map<int, float> g_kern;  // (a << 8 | b) -> adjust
-float g_cap = 1.f, g_pad = 0.f, g_height = 1.f, g_baseline = 0.f;
-int g_state = 0;  // 0 not loaded, 1 ready, -1 missing
-
-bool ready() {
-    if (!settings.pricedown) return false;
-    if (g_state) return g_state > 0;
-    g_state = -1;
-    std::string text;  // util::readLines, not ifstream(wstring): that constructor is MSVC-only and breaks the simulator
-    for (const std::string& l : util::readLines(util::dataDir() + L"pricedown\\metrics.txt")) text += l + "\n";
-    std::istringstream in(text);
-    std::string kind;
-    int glyphs = 0;
-    while (in >> kind) {
-        if (kind == "font") {
-            in >> g_cap >> g_pad >> g_height >> g_baseline;
-        } else if (kind == "c") {
-            int code; float adv, width;
-            in >> code >> adv >> width;
-            if (code < 32 || code > 126) continue;
-            Glyph& g = g_glyphs[code];
-            g.adv = adv; g.width = width;
-            if (code == 32) continue;
-            for (int s = 0; s < 2; ++s)
-                g.tex[s] = loadTexture(util::fmt("pricedown\\%c_%03d.png", s ? 'g' : 'w', code));
-            if (g.tex[0] >= 0 && g.tex[1] >= 0) ++glyphs;
-        } else if (kind == "k") {
-            int a, b; float k;
-            in >> a >> b >> k;
-            g_kern[a << 8 | b] = k;
-        } else {
-            std::getline(in, kind);
-        }
-    }
-    if (glyphs >= 90) g_state = 1;
-    else util::log("Kerosene\\pricedown\\ letters missing: headings use the overlay font");
-    return g_state > 0;
-}
-
-float kern(unsigned char a, unsigned char b) {
-    auto it = g_kern.find(int(a) << 8 | int(b));
-    return it == g_kern.end() ? 0.f : it->second;
-}
-
-// Width of s in screen units when its capitals are capH (screen-height units) tall.
-float width(const std::string& s, float capH) {
-    const float sx = capH / g_cap * (g_winH / g_winW);
-    float px = 0.f;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const unsigned char c = (unsigned char)s[i];
-        if (c >= 32 && c <= 126) px += g_glyphs[c].adv + (i + 1 < s.size() ? kern(c, (unsigned char)s[i + 1]) : 0.f);
-    }
-    return px * sx;
-}
-
-// Draws s with its capitals centred on cy; align 0 left, 1 centre, 2 right.
-void draw(const std::string& s, float x, float cy, float capH, Set set, float opacity, int align) {
-    const float sy = capH / g_cap, sx = sy * (g_winH / g_winW);
-    float pen = x - (align == 1 ? width(s, capH) * 0.5f : align == 2 ? width(s, capH) : 0.f);
-    const float top = SnapY(cy - (g_baseline - g_cap * 0.5f) * sy);
-    for (size_t i = 0; i < s.size(); ++i) {
-        const unsigned char c = (unsigned char)s[i];
-        if (c < 32 || c > 126) continue;
-        const Glyph& g = g_glyphs[c];
-        if (g.tex[set] >= 0) drawImage(g.tex[set], pen - g_pad * sx, top, g.width * sx, g_height * sy, opacity * g_alpha);
-        pen += (g.adv + (i + 1 < s.size() ? kern(c, (unsigned char)s[i + 1]) : 0.f)) * sx;
-    }
-}
-}  // namespace pd
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -1377,8 +1272,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         float kw = PX(12), kh = PY(10);
         rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
         const std::string state = i18n::tr(on ? "ON" : "OFF");
-        text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
-        end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
+        text(state, tx - PX(8), cy, th::TextRow, on ? th::On : th::Off, 2);
+        end = tx - PX(8) - estW(state, th::TextRow) - PX(8);
         break;
     }
     case Type::Int:
@@ -1408,8 +1303,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         end = right - PX(18);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
-            text(v, end, cy, th::TextSmall, th::TextMuted, 2);
-            end -= estW(v, th::TextSmall) + PX(8);
+            text(v, end, cy, th::TextRow, th::TextMuted, 2);
+            end -= estW(v, th::TextRow) + PX(8);
         }
         break;
     }
@@ -1421,9 +1316,9 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
             if (bk) v = "[" + bindKeyName(bk) + "]";
         }
         if (!v.empty()) {
-            v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
-            text(v, right, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
-            end = right - estW(v, th::TextSmall) - PX(8);
+            v = fit(v, th::ListBoxW + PX(20), th::TextRow);
+            text(v, right, cy, th::TextRow, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
+            end = right - estW(v, th::TextRow) - PX(8);
         }
         break;
     }
@@ -1451,43 +1346,12 @@ std::string breadcrumb(float maxW) {
 }
 
 void footerCell(const char* t, float x, float w, float cy, bool active) {
-    text(t, x + w * 0.5f, cy, th::TextFooter, active ? th::TextDim : WithA(th::TextMuted, 0x70), 1);
+    text(fit(t, w - PX(6), th::TextRow), x + w * 0.5f, cy, th::TextRow, active ? th::TextDim : WithA(th::TextMuted, 0x70), 1);
 }
 
 // ---- Christmas (Limited) -------------------------------------------------------------------
 namespace xmas {
 constexpr uint32_t BannerTop = 0x7A1426FF, BannerBottom = 0x0D2617FF, Gold = 0xFFD36BFF;
-
-float frac(float v) { return v - std::floor(v); }
-float hash(int i) { return frac(std::sin(float(i) * 12.9898f) * 43758.5453f); }
-
-// Snowflakes drifting down inside a box. The overlay repaints the whole screen-sized layer whenever the draw
-// list changes, so the snow moves on a 20 Hz clock, not every frame: at most 20 repaints a second for it,
-// and flakes this slow (12-30 px/s) still move about a pixel a step.
-constexpr double kSnowHz = 20.0;
-void snow(float x, float y, float w, float h, int count, uint32_t alpha) {
-    const float t = float(std::floor(util::now() * kSnowHz) / kSnowHz);
-    for (int i = 0; i < count; ++i) {
-        const float speed = 0.10f + hash(i * 3 + 1) * 0.16f;
-        const float fy = frac(hash(i) + t * speed);
-        const float fx = frac(hash(i * 7 + 2) + 0.025f * std::sin(t * (0.8f + hash(i) * 0.9f) + float(i)));
-        const float s = hash(i * 5 + 3) > 0.75f ? 3.f : 2.f;
-        const uint32_t a = uint32_t(float(alpha) * (fy < 0.15f ? fy / 0.15f : fy > 0.85f ? (1.f - fy) / 0.15f : 1.f));
-        rect(x + fx * w, y + fy * (h - PY(s)), PX(s), PY(s), WithA(0xFFFFFFFF, a));
-    }
-}
-
-// Snow lying on the banner's top edge, with a few uneven drifts.
-void snowCap(float x, float y, float w) {
-    rect(x, y, w, PY(3), 0xF4F8FFF0);
-    const int n = std::max(6, int(w / PX(26)));
-    for (int i = 0; i < n; ++i) {
-        const float bw = PX(10.f + hash(i + 40) * 22.f), bh = PY(1.f + hash(i + 80) * 3.f);
-        const float bx = x + (w - bw) * float(i) / float(n - 1);
-        rect(bx, y + PY(3), bw, bh, 0xE8F0FFD8);
-        rect(bx + bw * 0.2f, y + PY(3) + bh, bw * 0.6f, PY(1), 0xE8F0FF70);
-    }
-}
 
 }  // namespace xmas
 
@@ -1508,7 +1372,6 @@ void drawMenu() {
     // 1. Banner
     const float menuTop = y;
     const bool builtinXmas = settings.accent == kChristmasAccent;
-    const bool snowOn = (builtinXmas || g_look.snow) && settings.snow;
     // Glow and border around the whole menu: drawn first, under everything (its height is known from last frame).
     static float s_lastH = 0.3f;
     if (th::GlowPx > 0.f && (th::Glow & 0xFF)) {
@@ -1520,38 +1383,18 @@ void drawMenu() {
     }
     vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
     if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
-    if (snowOn) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
     if (g_look.bannerLines)
         for (int i = 0; i < 3; ++i)
             rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
     hgrad(x, y, w, PY(2), acc, acc2);
-    int logo = settings.showLogo ? (g_look.logo >= 0 ? g_look.logo : logoTex()) : -1;
-    const float logoAspect = g_look.logo >= 0 && g_look.logoAspect > 0.f ? g_look.logoAspect : g_logoAspect;
-    if (logo >= 0) {
-        float lh = th::BannerH * 0.70f * g_look.logoScale, lw = lh * logoAspect * (g_winH / g_winW);
-        if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (logoAspect * (g_winH / g_winW)); }
-        drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
-    } else {
-        float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
-        text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
-        text("KEROSENE", cx, cy, 0.044f, acc, 1);
+    {
+        // the name, drawn (no image): PureKerosene in the accent over a soft offset copy
+        const float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
+        text(PUREKEROSENE_NAME, cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
+        text(PUREKEROSENE_NAME, cx, cy, 0.044f, acc, 1);
     }
     if (g_look.version)
-        text("v" KEROSENE_VERSION_STRING, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
-    // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
-    // accent, under a soft accent glow. Two-tone without measuring text: the whole name is drawn in the accent,
-    // then "kerosene" over it from the same left edge, which covers the same glyphs exactly. The glow is still
-    // (a pulsing one changed the draw list every frame, so the overlay repainted all the time) and four copies.
-    if (g_look.site) {
-        const char* site = "kerosene.gg";
-        const float sx = SnapX(x + PX(9)), sy = SnapY(y + th::BannerH - PY(12)), sz = th::TextFooter - 0.001f;
-        const uint32_t glow = WithA(acc, 0x3A);
-        static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-        for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
-        text(site, sx, sy, sz, WithA(acc, 0xFF), 0);
-        text("kerosene", sx, sy, sz, 0xF4EEFFFF, 0);
-    }
-    if (snowOn) xmas::snowCap(x, y, w);
+        text("v" PUREKEROSENE_VERSION, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
     hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
     y += th::BannerH;
 
@@ -1571,14 +1414,7 @@ void drawMenu() {
         drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
         std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : util::upper(i18n::tr(m.title));
-        if (pd::ready() && !hasNonAscii(title)) {
-            float cap = th::TitleH * 0.50f;
-            const float tw = pd::width(title, cap), room = w * 0.68f;
-            if (tw > room) cap *= room / tw;
-            pd::draw(title, x + th::PadX, tcy, cap, pd::White, 1.f, 0);
-        } else {
-            textShadow(fit(title, w * 0.68f, th::TextTitle), x + th::PadX, tcy, th::TextTitle, th::TextSel, 0);
-        }
+        textShadow(fit(title, w * 0.68f, th::TextTitle), x + th::PadX, tcy, th::TextTitle, th::TextSel, 0);
     }
     text(util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n), x + w - th::PadX, tcy, th::TextSmall, th::TextDim, 2);
     y += th::TitleH;
@@ -1664,31 +1500,31 @@ void drawMenu() {
     if (settings.showHints) {
         bool adj = cur && cur->adjustable();
         bool page = !adj && n > th::MaxVisible;
-        float fh = th::FooterRowH;
-        rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
-        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
-        hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
-        float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
+        // the hints use the rows' text size, so they go three rows of two
+        const float fh = std::max(th::FooterRowH, th::TextRow * textScale() * 1.45f), fH = fh * 3.f + PY(4);
+        rect(x, y, w, fH, th::FooterBg);
+        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fH, g_alpha);
+        hgrad(x, y + fH - PY(2), w, PY(2), acc, acc2);
+        const float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh, r3 = r2 + fh, h2 = w * 0.5f;
         // Bind Key: the keyboard key chosen in Menu Settings > Hotkeys > Assign Key To Option, lit on an action row (not on the
         // Hotkeys page). Shown with the pad too: the key is still pressed on the keyboard.
         const bool canBind = cur && cur->type == Type::Action && !cur->bindId.empty() && get(f.menu).title != "Hotkeys";
-        const float q = w / 4.f;
         if (!g_usingPad) {
-            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
-            footerCell(i18n::tr("Enter: Select").c_str(), x, q, r2, true);
-            footerCell(i18n::tr("Backspace: Back").c_str(), x + q, q, r2, true);
-            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x + q * 2.f, q, r2, canBind);
-            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + q * 3.f, q, r2, true);
+            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, h2, r1, true);
+            footerCell(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + h2, h2, r1, adj || page);
+            footerCell(i18n::tr("Enter: Select").c_str(), x, h2, r2, true);
+            footerCell(i18n::tr("Backspace: Back").c_str(), x + h2, h2, r2, true);
+            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x, h2, r3, canBind);
+            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + h2, h2, r3, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
-            footerCell(i18n::tr("A: Select").c_str(), x, q, r2, true);
-            footerCell(i18n::tr("B: Back").c_str(), x + q, q, r2, true);
-            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x + q * 2.f, q, r2, canBind);
-            footerCell(i18n::tr("RB+Left: Close").c_str(), x + q * 3.f, q, r2, true);
+            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, h2, r1, true);
+            footerCell(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + h2, h2, r1, adj || page);
+            footerCell(i18n::tr("A: Select").c_str(), x, h2, r2, true);
+            footerCell(i18n::tr("B: Back").c_str(), x + h2, h2, r2, true);
+            footerCell((bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key")).c_str(), x, h2, r3, canBind);
+            footerCell(i18n::tr("RB+Left: Close").c_str(), x + h2, h2, r3, true);
         }
-        y += fh * 2.f + PY(4);
+        y += fH;
     } else {
         hgrad(x, y, w, PY(2), acc, acc2);
         y += PY(2);

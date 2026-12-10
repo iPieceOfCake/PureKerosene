@@ -342,7 +342,7 @@ xcopy /e /i /q /y "%SRC%\mods\Kerosene" "%T%\Kerosene" >nul 2>&1 || goto im_copy
 :im_check
 fc /b "%SRC%\mods\Kerosene.asi" "%T%\Kerosene.asi" >nul 2>&1 || goto im_copy_failed
 fc /b "%SRC%\mods\ViceHook.dll" "%T%\ViceHook.dll" >nul 2>&1 || goto im_copy_failed
-if not exist "%T%\Kerosene\banner.png" goto im_copy_failed
+if not exist "%T%\Kerosene\settings.ini" if not exist "%T%\Kerosene\themes\" goto im_copy_failed
 echo    Installed: Kerosene.asi, ViceHook.dll and the Kerosene folder.
 if exist "%BK%\" echo    Old files saved in "%BK%"
 if not "%~4"=="" echo    In game, open the menu with %~4.

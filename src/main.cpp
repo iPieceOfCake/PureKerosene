@@ -75,12 +75,12 @@ void uiMain() {
     // One log line for the start (the notification says the same, so it isn't logged a second time).
     const uint32_t ver = getGameVersion();
     const std::string key = ui::keyName(ui::hotkey(ui::Hotkey::Menu));
-    util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
+    util::log(PUREKEROSENE_NAME " v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", PUREKEROSENE_VERSION, ver, getHookVersion(),
               ui::layerName(), key.c_str());
     if (ver != KEROSENE_GAME_BUILD)
-        util::toast("Kerosene v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
+        util::toast(PUREKEROSENE_NAME " v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", PUREKEROSENE_VERSION, ver);
     else
-        util::toast("Kerosene v%s ready: %s opens the menu (pad: RB + d-pad left)", KEROSENE_VERSION_STRING, key.c_str());
+        util::toast(PUREKEROSENE_NAME " v%s ready: %s opens the menu (pad: RB + d-pad left)", PUREKEROSENE_VERSION, key.c_str());
 
     bool recovered = false;
     double last = util::now();
