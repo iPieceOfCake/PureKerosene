@@ -1254,7 +1254,10 @@ void adjust(Item& it, int dir) {
     }
     default: break;
     }
-    if (changed && it.fn) runFn(it.fn);
+    if (changed && it.fn) {
+        auto action = it.fn;  // a copy: an onChange that refreshes the page (Show Rejected Models) replaces this item
+        runFn(action);
+    }
 }
 
 void activate(Item& it) {

@@ -451,6 +451,7 @@ void becomeSavedNpc(int slot);                             // worker fiber: you 
 bool clearSavedNpc(int slot);                              // empties the slot (false: saved_npcs.ini couldn't be written)
 void wearCharacterLook(const Ped& p, int index);  // worker fiber: look `index` of p's model on p (Character Looks)
 void becomeInLook(uint64_t model, int index);     // worker fiber: you become `model`, in its look `index`
+void becomeCopyOf(const Ped p);                            // worker fiber: you become a copy of p (its model and outfit); p stays
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
 std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
 void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)

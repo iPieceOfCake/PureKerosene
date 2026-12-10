@@ -29,7 +29,8 @@ namespace animals {
 namespace {
 bool g_on = true;            // Animal Controls (settings.ini animal_controls)
 bool g_loaded = false;
-uint64_t g_ped = 0, g_model = 0;
+Ped g_ped;                   // by the whole handle: its first half is the same for every ped in this build
+uint64_t g_model = 0;
 bool g_animal = false, g_bird = false, g_water = false, g_dog = false;
 int g_size = 1;              // 0 small, 1 medium, 2 large: damage and hop
 std::string g_name;          // the model's name (crm_dog_boxer_m_00)
@@ -48,7 +49,7 @@ Vector3 g_callAt{};
 // held still: no movement of its own
 double g_lastInput = 0, g_stageAt = 0, g_nextBlock = 0;
 int g_stage = 0;  // 0 still or yours, 1 tasks cleared, 2 cleared at once
-uint64_t g_blocked = 0;  // the ped whose reactions Kerosene blocked
+Ped g_blocked;  // the ped whose reactions Kerosene blocked
 int g_driftLogged = 0;  // 1 cleared, 2 cleared at once: logged once each per animal
 // jump
 double g_jumpCheck = 0;
@@ -81,8 +82,8 @@ constexpr WORD kPadA = 0x1000, kPadB = 0x2000, kPadX = 0x4000, kPadLeftThumb = 0
 // What the ped you control is, read again when it changes.
 void look(const Ped& me) {
     const uint64_t m = game::modelOf(me);
-    if (me.a == g_ped && m == g_model) return;
-    g_ped = me.a;
+    if (me == g_ped && m == g_model) return;
+    g_ped = me;
     g_model = m;
     const models::Model* mm = models::find(models::PEDS, m);
     g_name = mm ? util::lower(mm->name) : std::string();
@@ -315,7 +316,7 @@ void takeOff() {
 // Worker fiber, right after the model change: its animal weapon, and a word about water.
 void becameAnimal(const Ped& me) {
     loadPrefs();
-    g_ped = 0;
+    g_ped = Ped{};
     if (!controlling()) return;
     const uint32_t w = weaponOf(g_name);
     alignas(16) uint64_t cur[2] = {};
@@ -347,13 +348,13 @@ void tick(double now) {
     if (now >= g_nextLook) {
         g_nextLook = now + 0.5;
         look(me);
-    } else if (me.a != g_ped) {
+    } else if (me != g_ped) {
         look(me);
     }
     if (!g_animal) {
         g_padPrev = 0;
-        if (g_blocked == me.a) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(me, FALSE);  // a human model on the same ped
-        g_blocked = 0;
+        if (g_blocked == me) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(me, FALSE);  // a human model on the same ped
+        g_blocked = Ped{};
         return;
     }
     // keys and pad, on their press (not with the menu open)
@@ -381,7 +382,7 @@ void tick(double now) {
     if (now >= g_nextBlock) {  // its own reactions (fleeing a shot, a car) don't move it: as for any player
         g_nextBlock = now + 1.0;
         PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(me, TRUE);
-        g_blocked = me.a;
+        g_blocked = me;
     }
     if (att) attack();
     if (jmp && !g_flying && g_pounceUntil == 0 && g_attackUntil == 0) jump();

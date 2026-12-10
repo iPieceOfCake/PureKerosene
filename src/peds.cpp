@@ -196,6 +196,7 @@ Ped saveCandidate(bool inspector, std::string* why) {
 // A job: the first save of a model with looks learns them (a few seconds). One save at a time: presses while one runs
 // are ignored instead of queued. slot 0: the first free one.
 bool g_saving = false;
+bool g_copying = false;  // Copy Nearest NPC is running (one at a time)
 // How many slots hold someone: read from saved_npcs.ini at most once a second (the Peds page shows it every frame).
 int savedNpcCount(bool fresh = false) {
     static double at = -1;
@@ -259,7 +260,7 @@ void buildSavedNpcs() {
                 .right([i] { spawnSavedNpc(i); }, "Spawn")
                 .val([i] { return util::fmt("Slot %d", i); });
         }
-        m.info("Slots Used", "Saved NPCs are kept between game sessions (Kerosene\\saved_npcs.ini).",
+        m.info("Slots Used", "Saved NPCs are kept between game sessions (PureKerosene\\saved_npcs.ini).",
                [used] { return util::fmt("%d / %d", used, wardrobe::kSavedNpcs); });
     };
     ui::get(g_npcPage).rebuild = [](ui::Menu& m) {
@@ -346,7 +347,7 @@ void buildSavedLooks() {
                 .right([l] { spawnInLook(l); }, "Spawn")
                 .exp();
         }
-        m.info("Saved", "Starred looks are kept between game sessions (Kerosene\\saved_character_looks.ini).",
+        m.info("Saved", "Starred looks are kept between game sessions (PureKerosene\\saved_character_looks.ini).",
                [] { return util::fmt("%zu / %d", g_savedLooks.size(), kMaxSavedLooks); });
     };
     ui::get(g_lookPage).rebuild = [](ui::Menu& m) {
@@ -534,6 +535,16 @@ int buildMenu() {
             if (!p.valid()) return util::notify(mission ? "Everyone near you is part of a story scene: use Copy Nearest NPC to become one"
                                                         : "Nobody on foot within 10 m to play as");
             playAs(p);
+        })
+        .action("Copy Nearest NPC", "Become a copy of the person you face within 10 m (else the nearest): their model, in the clothes they wear. "
+                "It works on anyone, the people of a story scene too (who can't be taken over); the person stays where they "
+                "are. Restore Original Character brings you back.", [] {
+            if (g_copying) return util::notify("Still copying: a moment");
+            const Ped p = nearestPerson();
+            if (!p.valid()) return util::notify("Nobody within 10 m to copy");
+            g_copying = true;
+            if (!jobs::post("Copying an NPC", [p] { wardrobe::becomeCopyOf(p); g_copying = false; ui::refresh(); }))
+                g_copying = false;
         })
         .link("Saved NPCs", g_savedNpcsMenu, util::fmt("Save the person you face with their exact outfit, then spawn them again or "
               "become them whenever you like. %d slots, kept between game sessions.", wardrobe::kSavedNpcs))
