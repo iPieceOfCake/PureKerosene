@@ -175,7 +175,7 @@ void repairCaps() {
     balances(true);
 }
 
-const int64_t kAdd[] = {1000, 10000, 100000, 1000000, 10000000};
+const int64_t kAdd[] = {1000, 10000};  // larger amounts: Set Exact Cash... / Remove Custom Cash...
 
 void section(ui::Menu& m, const char* title) {
     m.info(std::string("--  ") + title + "  --", "", [] { return std::string(); });
@@ -190,20 +190,17 @@ void build(ui::Menu& m) {
     section(m, "LIVE STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); });
     m.info("BuckMe Checking", "Your BuckMe checking account: the number on the HUD and at the top of the BuckMe app.", [] { const auto& b = balances(); return b.ok ? money(b.checking) : std::string("n/a"); });
+    m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); });
     m.info("Family Savings", "The savings goal in the BuckMe app. Shown only: it can't be added to or removed here.", [] {
         const auto& b = balances();
         return !b.ok ? std::string("n/a") : b.family >= 0 ? money(b.family) : std::string("n/a");
     });
-    m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); });
-    m.toggle("Trace Money Transactions (Diagnostic)", &moneytrace::g_enabled,
-             "Writes every money change the game makes (where it came from, its type and its values) to ViceHook.log.",
-             [] { moneytrace::set(moneytrace::g_enabled); });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
              "brings it back down to the limit.", [] { repairCaps(); });
     if (ok) m.exp(); else m.na();  // the one EXP row on this page
 
-    section(m, "ADD STORY MODE CASH (LIVE)");
+    section(m, "ADD WEALTH");
     if (g_account != Pocket && g_account != Checking) g_account = Pocket;
     m.list("Cash Account", &g_account, {kAccountName[0], kAccountName[1]},
            "Which account the add and remove rows below change.", [] { ui::refresh(); });
@@ -217,7 +214,7 @@ void build(ui::Menu& m) {
              [] { askAmount("Set the account to (whole dollars):", [](int64_t v) { setTo(Account(g_account), v); }); });
     if (!ok) m.na();
 
-    section(m, "REMOVE STORY MODE CASH (LIVE)");
+    section(m, "REMOVE WEALTH");
     for (int64_t v : kAdd) {
         m.action("Remove " + money(v) + " (" + kAccountName[a] + ")", "Takes " + money(v) + " out of " + kAccountName[a] + ". Down to $0 is allowed; the game may then remove the empty cash item, and Add needs one to exist (pick up any cash to get it back)." + note,
                  [v] { removeFrom(Account(g_account), v); });

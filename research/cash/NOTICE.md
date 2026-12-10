@@ -69,3 +69,12 @@ updating on the spot, and for BuckMe the "unknown person sent you money" notice.
   hash from data. Its neighbours 0333BDE0 / 0333CAE0 / 0333D960 also only give.
 - Taking money goes through purchase-style transactions (change logged "bank -3", definition 05A6C39D, handler 03325690,
   class IsA 0C35DA6E), which carry the item being bought. Not reproduced; Remove / Set lower / Zero Out stay direct edits.
+
+## The money trace (kept, not in the menu since 2026-12-09)
+src/moneytrace.cpp is still built in: it hooks the wallet commit (00B7C840) and the transaction submit (00DAAC10) and logs
+every money transaction (class, parameters, lists, call path, the module that started it). Its menu toggle was removed
+from Player > Cash & Bank. To use it again, put this row back in cashbank.cpp's build():
+    m.toggle("Trace Money Transactions (Diagnostic)", &moneytrace::g_enabled,
+             "Writes every money change the game makes ... to ViceHook.log.", [] { moneytrace::set(moneytrace::g_enabled); });
+(or call moneytrace::set(true) from code). Then do the real action in game or with another mod and read the
+"money trace" lines in ViceHook.log.

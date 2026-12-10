@@ -8,3 +8,5 @@
 3. **Trace safely.** Inline detours with a prepared trampoline, off by default, SEH around reads. Hardware breakpoints
    crashed the game.
 4. **Read values as the game stores them.** The payment amount is a float; negative amounts are clamped to +$1.
+
+The trace tool from Cash & Bank is kept in src/moneytrace.cpp (out of the menu): research/cash/NOTICE.md says how to switch it back on.
