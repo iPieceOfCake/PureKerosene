@@ -18,11 +18,20 @@ constexpr uint64_t kImageSize = 0x0B06D000ull;
 constexpr size_t kStolen = 13;
 const uint8_t kProlog[kStolen] = {0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x89, 0xCE};
 
+struct Hook {
+    uint64_t rva;
+    uint8_t prolog[13];  // 13 stolen bytes, no relative operands
+    void* detour;
+    uint8_t* target;
+    uint8_t* tramp;
+    bool on;
+};
 typedef void(__fastcall* CommitFn)(void* record);
-uint8_t* g_target = nullptr;
+typedef uint8_t(__fastcall* SubmitFn)(void* manager, void* transaction);
 CommitFn g_orig = nullptr;
+SubmitFn g_origSubmit = nullptr;
 bool g_installed = false;
-volatile long g_count = 0;
+volatile long g_count = 0, g_submits = 0;
 
 bool readable(const void* p, size_t n) {
     MEMORY_BASIC_INFORMATION mi = {};
@@ -41,6 +50,7 @@ void where(uint64_t base, uint64_t f, char* out, size_t n) {
     snprintf(out, n, "[%s]", name ? name + 1 : path);
 }
 
+void dumpObject(long id, uint64_t obj, uint64_t base);
 void dump(const uint8_t* rec) {
     const long id = InterlockedIncrement(&g_count);
     if (id > 200) return;
@@ -60,7 +70,10 @@ void dump(const uint8_t* rec) {
     }
     util::log("money trace #%ld: called from:%s", id, line);
 
-    const uint64_t obj = *reinterpret_cast<const uint64_t*>(rec + 0x28);
+    dumpObject(id, *reinterpret_cast<const uint64_t*>(rec + 0x28), base);
+}
+
+void dumpObject(long id, uint64_t obj, uint64_t base) {
     if (!obj || !readable(reinterpret_cast<void*>(obj), 0x1C0)) { util::log("money trace #%ld: no object", id); return; }
     const uint64_t vt = *reinterpret_cast<const uint64_t*>(obj);
     char hx[900]; int hl = 0;
@@ -85,6 +98,35 @@ void dump(const uint8_t* rec) {
     }
 }
 
+void logCallers(const char* what, long id) {
+    const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+    void* frames[28] = {};
+    const USHORT n = RtlCaptureStackBackTrace(2, 28, frames, nullptr);
+    char line[900]; int len = 0;
+    for (USHORT i = 0; i < n && len < 840; i++) {
+        char w[80];
+        where(base, reinterpret_cast<uint64_t>(frames[i]), w, sizeof w);
+        len += snprintf(line + len, sizeof line - len, " %s", w);
+    }
+    util::log("money trace %s%ld: called from:%s", what, id, line);
+}
+
+// Every transaction the game submits (pickups, payments, purchases, rewards, removals) passes through 00DAAC10.
+uint8_t __fastcall submitDetour(void* manager, void* tx) {
+    __try {
+        const long id = InterlockedIncrement(&g_submits);
+        if (id <= 200) {
+            const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+            util::log("money trace S%ld: transaction submitted", id);
+            logCallers("S", id);
+            dumpObject(1000 + id, reinterpret_cast<uint64_t>(tx), base);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        util::log("money trace: reading a submitted transaction faulted (skipped)");
+    }
+    return g_origSubmit(manager, tx);
+}
+
 void __fastcall detour(void* record) {
     __try {
         dump(static_cast<const uint8_t*>(record));
@@ -94,52 +136,78 @@ void __fastcall detour(void* record) {
     g_orig(record);
 }
 
+Hook g_hooks[2] = {
+    {0x00B7C840, {0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x89, 0xCE}, reinterpret_cast<void*>(&detour), nullptr, nullptr, false},
+    {0x00DAAC10, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01, 0x48, 0x89, 0xD7}, reinterpret_cast<void*>(&submitDetour), nullptr, nullptr, false},
+};
+
+bool prepare(Hook& h, uint64_t base) {
+    h.target = reinterpret_cast<uint8_t*>(base + h.rva);
+    __try {
+        if (memcmp(h.target, h.prolog, kStolen) != 0) {
+            util::log("money trace: the game's code at %08llX isn't the expected one (another mod may patch it), skipped", (unsigned long long)h.rva);
+            return false;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (!h.tramp) {  // kept for the session: a game thread may still be inside it after removal
+        h.tramp = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!h.tramp) return false;
+        memcpy(h.tramp, h.prolog, kStolen);
+        uint8_t* p = h.tramp + kStolen;
+        p[0] = 0xFF; p[1] = 0x25; *reinterpret_cast<uint32_t*>(p + 2) = 0;  // jmp [rip+0]
+        *reinterpret_cast<uint64_t*>(p + 6) = reinterpret_cast<uint64_t>(h.target + kStolen);
+    }
+    return true;
+}
+
+bool patch(Hook& h) {
+    uint8_t code[kStolen];
+    memset(code, 0x90, sizeof code);
+    code[0] = 0x48; code[1] = 0xB8; *reinterpret_cast<uint64_t*>(code + 2) = reinterpret_cast<uint64_t>(h.detour);  // mov rax, detour
+    code[10] = 0xFF; code[11] = 0xE0;                                                                         // jmp rax
+    DWORD old = 0;
+    if (!VirtualProtect(h.target, kStolen, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy(h.target, code, kStolen);
+    FlushInstructionCache(GetCurrentProcess(), h.target, kStolen);
+    VirtualProtect(h.target, kStolen, old, &old);
+    h.on = true;
+    return true;
+}
+
+void unpatch(Hook& h) {
+    if (!h.on) return;
+    DWORD old = 0;
+    if (VirtualProtect(h.target, kStolen, PAGE_EXECUTE_READWRITE, &old)) {
+        memcpy(h.target, h.prolog, kStolen);
+        FlushInstructionCache(GetCurrentProcess(), h.target, kStolen);
+        VirtualProtect(h.target, kStolen, old, &old);
+    }
+    h.on = false;
+}
+
 bool install() {
     if (g_installed) return true;
     const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
     if (!base) return false;
-    g_target = reinterpret_cast<uint8_t*>(base + kCommitRva);
-    __try {
-        if (memcmp(g_target, kProlog, kStolen) != 0) {
-            util::log("money trace: the game's code at %08llX isn't the expected one, not installed", (unsigned long long)kCommitRva);
-            return false;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-    static uint8_t* tramp = nullptr;  // kept for the session: a game thread may still be inside it after removal
-    if (!tramp) {
-        tramp = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-        if (!tramp) return false;
-        memcpy(tramp, kProlog, kStolen);
-        uint8_t* p = tramp + kStolen;
-        p[0] = 0xFF; p[1] = 0x25; *reinterpret_cast<uint32_t*>(p + 2) = 0;  // jmp [rip+0]
-        *reinterpret_cast<uint64_t*>(p + 6) = reinterpret_cast<uint64_t>(g_target + kStolen);
-    }
-    g_orig = reinterpret_cast<CommitFn>(tramp);
-    uint8_t patch[kStolen];
-    memset(patch, 0x90, sizeof patch);
-    patch[0] = 0x48; patch[1] = 0xB8; *reinterpret_cast<uint64_t*>(patch + 2) = reinterpret_cast<uint64_t>(&detour);  // mov rax, detour
-    patch[10] = 0xFF; patch[11] = 0xE0;                                                                          // jmp rax
-    DWORD old = 0;
-    if (!VirtualProtect(g_target, kStolen, PAGE_EXECUTE_READWRITE, &old)) return false;
-    memcpy(g_target, patch, kStolen);
-    FlushInstructionCache(GetCurrentProcess(), g_target, kStolen);
-    VirtualProtect(g_target, kStolen, old, &old);
+    // trampolines are set before the jump goes in, so the detours always have an original to call
+    bool ready[2] = {prepare(g_hooks[0], base), prepare(g_hooks[1], base)};
+    g_orig = reinterpret_cast<CommitFn>(g_hooks[0].tramp);
+    g_origSubmit = reinterpret_cast<SubmitFn>(g_hooks[1].tramp);
+    for (int i = 0; i < 2; i++)
+        if (ready[i]) patch(g_hooks[i]);
+    if (!g_hooks[0].on && !g_hooks[1].on) return false;
     g_installed = true;
     g_count = 0;
-    util::log("money trace: on");
+    g_submits = 0;
+    util::log("money trace: on (commit %d, submit %d)", g_hooks[0].on ? 1 : 0, g_hooks[1].on ? 1 : 0);
     return true;
 }
 
 void uninstall() {
     if (!g_installed) return;
-    DWORD old = 0;
-    if (VirtualProtect(g_target, kStolen, PAGE_EXECUTE_READWRITE, &old)) {
-        memcpy(g_target, kProlog, kStolen);
-        FlushInstructionCache(GetCurrentProcess(), g_target, kStolen);
-        VirtualProtect(g_target, kStolen, old, &old);
-    }
+    for (Hook& h : g_hooks) unpatch(h);
     g_installed = false;
-    util::log("money trace: off (%ld changes seen)", (long)g_count);
+    util::log("money trace: off (%ld changes, %ld transactions seen)", (long)g_count, (long)g_submits);
 }
 }  // namespace
 
