@@ -175,7 +175,7 @@ int buildMenu() {
         .link("Notifications", notifM, "The messages Kerosene shows when you use an option: on or off, text size, bar colour, how long, where.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
-        .link("Maintenance", maintM, "Reload the data files, turn every effect off, reset the menu's look, or unload " PUREKEROSENE_NAME ".")
+        .link("Maintenance", maintM, "Reload the data files, turn every effect off, reset the menu's look, unload " PUREKEROSENE_NAME " or reload the plugins.")
         .link("About", about, "Version, credits and licences.");
 
     ui::get(layoutM)
@@ -217,18 +217,6 @@ int buildMenu() {
                     util::notify(ui::settings.dx12Menu == gfx::active() ? "Drawing unchanged" : "Restart the game for this to take effect");
                 })
         .exp();
-    ui::get(renderM).action("Reload Plugins",
-            "Unloads every plugin in the mods folder and loads it again (what ViceHook's Insert key did; this ViceHook build has "
-            "no Insert key). PureKerosene restarts with it: if Render In DX12 is on and can't carry over, the menu goes back to "
-            "ViceHook's overlay until you restart the game.",
-            [] {
-                typedef void(__cdecl * ReloadFn)();
-                HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
-                const auto reload = vh ? reinterpret_cast<ReloadFn>(GetProcAddress(vh, "reloadPlugins")) : nullptr;
-                if (!reload) return util::notify("Needs the PureKerosene build of ViceHook (open ViceHook's console with ` and type reload)");
-                util::notify("Reloading the plugins...");
-                reload();
-            });
 
     ui::get(maintM)
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the PureKerosene folder.", [] {
@@ -280,6 +268,18 @@ int buildMenu() {
             g_unloaded = true;
             util::notify(PUREKEROSENE_NAME " unloaded");
         });
+    ui::get(maintM).action("Reload Plugins",
+            "Unloads every plugin in the mods folder and loads it again (what ViceHook's Insert key did; this ViceHook build has "
+            "no Insert key). PureKerosene restarts with it: if Render In DX12 is on and can't carry over, the menu goes back to "
+            "ViceHook's overlay until you restart the game.",
+            [] {
+                typedef void(__cdecl * ReloadFn)();
+                HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
+                const auto reload = vh ? reinterpret_cast<ReloadFn>(GetProcAddress(vh, "reloadPlugins")) : nullptr;
+                if (!reload) return util::notify("Needs the PureKerosene build of ViceHook (open ViceHook's console with ` and type reload)");
+                util::notify("Reloading the plugins...");
+                reload();
+            });
 
     // Hotkeys: press a row, then the new key (Esc cancels). Two hotkeys can't share a key.
     ui::get(keysM).rebuild = [](ui::Menu& m) {
