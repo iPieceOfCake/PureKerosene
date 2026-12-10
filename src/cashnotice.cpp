@@ -16,6 +16,7 @@
 
 namespace cashnotice {
 bool g_enabled = false;
+int g_variant = 1;  // 0: values learned from the last real change, 1: no source (flag 0, mask 1FFFF), 2: no source and id 0
 
 namespace {
 constexpr uint64_t kCommitRva = 0x00B7C840;
@@ -129,8 +130,13 @@ bool post(int64_t bank, int64_t cash) {
         const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
         // a real pickup puts the amount in the first field (a $12 pickup logged "bank 12, cash 0"), whichever account gets it
         const int64_t amount = bank > 0 ? bank : cash;
-        reinterpret_cast<PostFn>(base + 0x03326090)(g_type, amount, 0, g_id, g_flag, g_mask);
-        util::log("cash notice: posted type %08X amount %lld mask %X", g_type, (long long)amount, g_mask);
+        // The learned mask is the id of the object the real money came from (it changes with every pickup), so a replay
+        // points at something that no longer exists. The game's own code uses flag 0 / mask 1FFFF when there's no source.
+        const uint8_t flag = g_variant == 0 ? g_flag : 0;
+        const uint32_t mask = g_variant == 0 ? g_mask : 0x1FFFFu;
+        const uint32_t id = g_variant == 2 ? 0u : g_id;
+        reinterpret_cast<PostFn>(base + 0x03326090)(g_type, amount, 0, id, flag, mask);
+        util::log("cash notice: posted variant %d: type %08X amount %lld id %X flag %u mask %X", g_variant, g_type, (long long)amount, id, flag, mask);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         util::log("cash notice: the game's call faulted, notice off");

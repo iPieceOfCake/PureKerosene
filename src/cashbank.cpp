@@ -170,6 +170,8 @@ void build(ui::Menu& m) {
     m.toggle("Game Cash Notice (EXP)", &cashnotice::g_enabled, "Add plays the game's own cash notice: sound and instant counter. Pick up any cash once after switching it on.",
              [] { cashnotice::set(cashnotice::g_enabled); });
     m.info("Cash Notice Status", "Ready once the game has handled a real cash change.", [] { return std::string(cashnotice::armed() ? "ready" : cashnotice::installed() ? "pick up cash once" : "off"); });
+    m.list("Cash Notice Variant", &cashnotice::g_variant, {"Learned From Pickup", "No Source", "No Source, Id 0"},
+           "Test only: how Add's cash notice describes where the money came from.");
     m.action("Probe Cash Notice (Diagnostic)", "Read-only: writes what the game would see to ViceHook.log.", [] { wallet::probeNotice(); util::notify("Probe written to the log"); });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "

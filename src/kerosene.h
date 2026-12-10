@@ -154,6 +154,7 @@ void reset();
 // signature-checked and guarded, and a fault switches it off for the session.
 namespace cashnotice {
 extern bool g_enabled;
+extern int g_variant;
 void set(bool on);              // installs / removes the hook on the game's wallet-change function (off by default)
 bool installed();
 bool armed();                   // a real change has been seen, so the game's own notice can be replayed
