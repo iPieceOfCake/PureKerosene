@@ -152,11 +152,11 @@ void reset();
 }  // namespace player
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
-// BuckMe payments made by the game itself (cashpay.cpp, build 1.0.2.1): notice, instant HUD, "Unknown" in the BuckMe app.
+// Money paid by the game itself (cashpay.cpp, build 1.0.2.1): BuckMe from "Unknown", pocket cash with the cash sound.
 namespace cashpay {
 bool supported();
 bool buckMe(int64_t amount);      // amount > 0; larger than $16,000,000 goes as several payments
-bool pocketTest(int64_t amount);  // test: the same payment aimed at the pocket cash item
+bool pocket(int64_t amount);      // pocket cash, the game's "give this character cash" (0333C930's payment)
 }
 namespace wallet {
 enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };

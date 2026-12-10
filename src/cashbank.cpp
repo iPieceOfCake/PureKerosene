@@ -69,7 +69,6 @@ int64_t current(Account a) {
 void report(Account a, wallet::Result r, int64_t before, int64_t after, const char* what) {
     if (r == wallet::Result::Ok) {
         util::notify("%s: %s %s -> %s", kAccountName[a], what, money(before).c_str(), money(after).c_str());
-        if (a == Pocket) util::notify("The game's cash display catches up after your next purchase or shop visit");
     } else if (r == wallet::Result::AtLimit) {
         util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str());
     } else {
@@ -78,21 +77,22 @@ void report(Account a, wallet::Result r, int64_t before, int64_t after, const ch
     balances(true);
 }
 
-// BuckMe gains go through the game's own payment: the notice, the HUD and an "Unknown" entry in the BuckMe app.
-bool payBuckMe(int64_t amount) {
-    if (!cashpay::supported()) return false;
-    const int64_t now = current(Checking);
-    const int64_t room = std::max<int64_t>(0, wallet::kBuckMeCap - now);
-    if (room <= 0) { util::notify("BuckMe Checking is already full (%s)", money(wallet::kBuckMeCap).c_str()); return true; }
+// Gains in BuckMe and pocket cash go through the game's own payments, so they show the way the game's own money does:
+// BuckMe with a notice and an "Unknown" entry in the app, pocket cash with the cash sound and the counter. Both update
+// the HUD at once. False: not available, so the caller edits the balance directly.
+bool payInto(Account a, int64_t amount) {
+    if (a == Stash || !cashpay::supported()) return false;
+    const int64_t room = std::max<int64_t>(0, cap(a) - current(a));
+    if (room <= 0) { util::notify("%s is already full (%s)", kAccountName[a], money(cap(a)).c_str()); return true; }
     const int64_t pay = std::min(amount, room);
-    if (!cashpay::buckMe(pay)) return false;
-    util::notify("BuckMe Checking: payment of %s sent", money(pay).c_str());
-    if (pay < amount) util::notify("BuckMe Checking holds at most %s here", money(wallet::kBuckMeCap).c_str());
+    if (!(a == Checking ? cashpay::buckMe(pay) : cashpay::pocket(pay))) return false;
+    util::notify("%s: %s paid in", kAccountName[a], money(pay).c_str());
+    if (pay < amount) util::notify("%s holds at most %s here", kAccountName[a], money(cap(a)).c_str());
     return true;
 }
 
 void addTo(Account a, int64_t amount) {
-    if (a == Checking && payBuckMe(amount)) return;
+    if (payInto(a, amount)) return;
     int64_t before = 0, after = 0;
     const wallet::Result r = wallet::add(amount, &before, &after, kBucket[a]);
     report(a, r, before, after, "added");
@@ -108,9 +108,9 @@ void removeFrom(Account a, int64_t amount) {
 }
 
 void setTo(Account a, int64_t value) {
-    if (a == Checking) {
+    if (a != Stash) {
         const int64_t target = std::max<int64_t>(0, std::min(value, cap(a))), now = current(a);
-        if (target > now && payBuckMe(target - now)) return;  // raising it: pay the difference
+        if (target > now && payInto(a, target - now)) return;  // raising it: pay the difference
     }
     int64_t before = 0, after = 0;
     report(a, wallet::set(std::max<int64_t>(0, std::min(value, cap(a))), &before, &after, kBucket[a]), before, after, "set");
@@ -166,8 +166,8 @@ void section(ui::Menu& m, const char* title) {
 void build(ui::Menu& m) {
     std::string why;
     const bool ok = wallet::supported(&why);
-    const std::string note = ok ? " Works through the game's inventory code on game build 1.0.2.1 only. BuckMe additions arrive as a "
-                                  "payment from Unknown, shown at once; pocket cash shows after your next purchase or shop visit."
+    const std::string note = ok ? " Game build 1.0.2.1 only. Adding to BuckMe or pocket cash is paid by the game itself (BuckMe: a payment "
+                                  "from Unknown; pocket cash: the cash sound), shown on the HUD at once. Removing edits the balance directly."
                                 : " Not available: " + why + ".";
     section(m, "LIVE STORY MODE BALANCES");
     m.info("Pocket Cash", "Cash in your wallet. The game holds at most $20,000 here.", [] { const auto& b = balances(); return b.ok ? money(b.pocket) : std::string("n/a"); }).exp();
@@ -178,13 +178,6 @@ void build(ui::Menu& m) {
     }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
     m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
-    m.action("Test: Pay $1,000 To Pocket Cash (EXP)", "Experimental: the game's own 'give this character cash' payment.", [] {
-        balances(true);
-        const int64_t before = balances().pocket, bank = balances().checking;
-        const bool ok = cashpay::pocketTest(1000);
-        util::log("cash pay: pocket test sent %d, before: pocket %lld, BuckMe %lld", ok ? 1 : 0, (long long)before, (long long)bank);
-        util::notify(ok ? "Test payment sent: check pocket cash and BuckMe" : "Test payment not sent (see the log)");
-    });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
              "brings it back down to the limit.", [] { repairCaps(); });

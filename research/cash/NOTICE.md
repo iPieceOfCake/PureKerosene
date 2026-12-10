@@ -11,7 +11,11 @@ quantities directly never makes one, which is why the HUD and notices stayed qui
   +30/+34/+38 empty u32 list. The amount is a float (an int there gave $1); exact up to 2^24, so split larger amounts.
 - Result: money arrives with the notice, instant HUD, and an "Unknown" entry in the BuckMe app (same as Menyoo).
 - Cash pickup transactions: 02ED5D60 (class 06394230, params 0655D180, definition 694CF143); the amount comes from the
-  pickup entity, so not usable without one. Pocket cash: open (test row aims the BuckMe payment at CURRENCY_CASH 7C407083).
+  pickup entity, so not usable without one.
+- Pocket cash (SOLVED 20:17, tested: cash sound, counter, instant): the same submit 01BDFA40 / params 0670ED20 with
+  definition BC9403C8, +08 0, +14 0, +18 E9458527, entry {64C35A35, float amount, 0}. Taken from 0333C930, the game's
+  "give this ped cash" (peds without an inventory get the old 16-bit money field at [info+0x54] instead).
+  Changing the entry hash does not pick the account (7C407083 there gave $1 to BuckMe): the definition does.
 
 
 Goal: after Kerosene's Add on Pocket Cash / BuckMe Checking, the game shows what Menyoo shows: the cash sound, the counter

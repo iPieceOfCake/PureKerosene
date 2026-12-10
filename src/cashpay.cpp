@@ -1,5 +1,5 @@
-// BuckMe payments made by the game itself: the money arrives the way a real payment does, with the notice, the instant
-// HUD update and an entry from "Unknown" in the BuckMe app (the same result Menyoo shows).
+// Money paid by the game itself, the way Menyoo does it: BuckMe gets a payment from "Unknown" (notice, instant HUD,
+// app entry); pocket cash gets the game's "give this character cash" (cash sound, counter pops up). Both tested in game.
 //
 // Found on build 1.0.2.1 (research\cash\NOTICE.md):
 //   02EDE700()                         -> the player's inventory manager (reads the player record at 0AB56E38)
@@ -93,5 +93,5 @@ bool pay(const Kind& k, uint32_t entryHash, int64_t amount) {
 
 bool supported() { return ready(); }
 bool buckMe(int64_t amount) { return pay(kBuckMe, kBankEntry, amount); }
-bool pocketTest(int64_t amount) { return pay(kPocket, kBankEntry, amount); }
+bool pocket(int64_t amount) { return pay(kPocket, kBankEntry, amount); }
 }  // namespace cashpay
