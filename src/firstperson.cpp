@@ -414,6 +414,9 @@ void rows(ui::Menu& m) {
                   std::string(ui::layer() == ui::Layer::Larp
                       ? " larp has its own first person (F7, and its F10 menu); use one of the two: while larp's is on, "
                         "this one can't turn it off."
+                      : ui::layer() == ui::Layer::Vodka
+                      ? " Vodka has its own first person (F7, and its F10 menu); use one of the two: while Vodka's is on, "
+                        "this one can't turn it off."
                       : "")
                 : "Not available: " + why + ".",
              [] { const bool want = g_on; g_on = !want; set(want); });

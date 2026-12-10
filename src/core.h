@@ -276,6 +276,8 @@ extern Settings settings;
 // name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,
 // F7 and F8 itself, and F5 / F8 / F4 / F11 / F12 under larp, which uses F6, F7, F9 and F10 (GIMZZY's build F2 too). A key
 // the emulator uses can't be a hotkey; an automatic key that one you picked has moves to a spare one.
+// Vodka uses F5-F10 (and is told apart from larp by vodka.exe, or vodka-launcher.exe beside an older larp.exe), so
+// its automatic keys are F4 / F3 / F2 / F11 / F12.
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
@@ -284,10 +286,10 @@ const char* hotkeyIniKey(Hotkey h);         // "menu_key"
 std::string keyName(int vk);                // "F6", "Page Up"; "" for a key that can't be a hotkey
 int keyFromName(const std::string& name);   // keyName's inverse (case ignored; also 0x75); 0 if unknown
 bool reservedKey(int vk, std::string* who); // used by the emulator: who says by what; can't be a hotkey
-enum class Layer : uint8_t { Victory, Darner, Larp };
+enum class Layer : uint8_t { Victory, Darner, Larp, Vodka };
 Layer layer();                              // the layer the game runs in, by its program's name
 bool underDarner();                         // the game runs in darner (not VIctory)
-const char* layerName();                    // "VIctory", "darner", "larp (CNF)"
+const char* layerName();                    // "VIctory", "darner", "larp (CNF)", "Vodka"
 // The next key pressed goes to `done` (0: Esc, cancelled), not to the menu. Runs on the UI fiber.
 void captureKey(std::function<void(int)> done);
 // Like captureKey but any key can be picked (numpad, letters...): 0 = Esc, VK_BACK = clear.

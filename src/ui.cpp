@@ -600,6 +600,11 @@ const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5};
 // 2026-12-06 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs; issue #5). F8 is only taken by larp's
 // diagnostics builds.
 const int kAutoLarp[] = {VK_F5, VK_F8, VK_F4, VK_F11, VK_F12};
+// Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
+// auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
+// Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
+// Its default bindings.ini has no F1-F4, F11 or F12.
+const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, VK_F12};
 // Where an automatic hotkey goes when its key is taken (by a key you picked for another hotkey): the first free one.
 const int kSpare[] = {VK_F5, VK_F4, VK_F12, VK_F11, VK_F8, VK_F3, VK_F6, VK_F9, VK_F7, VK_F10, VK_F1, VK_F2,
                       VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE, VK_PAUSE, VK_SCROLL};
@@ -613,24 +618,34 @@ double g_captureSince = 0;
 int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
 }  // namespace
 
-// The layer, by the name of the program the game runs in: darner*.exe, larp.exe (listed as CNF), else VIctory.
+// The layer, by the name of the program the game runs in: vodka*.exe (Vodka), darner*.exe, larp*.exe (listed as
+// CNF), else VIctory. Vodka is a fork of larp, and its releases before the rename shipped the runtime as larp.exe:
+// a larp*.exe with vodka-launcher.exe beside it is Vodka (it has Vodka's keys, not larp's).
 Layer layer() {
-    static int cached = -1;
-    if (cached < 0) {
-        wchar_t path[MAX_PATH] = {};
-        GetModuleFileNameW(nullptr, path, MAX_PATH);
-        const wchar_t* name = wcsrchr(path, L'\\');
-        name = name ? name + 1 : path;
-        cached = int(_wcsnicmp(name, L"darner", 6) == 0 ? Layer::Darner
-                     : _wcsnicmp(name, L"larp", 4) == 0 ? Layer::Larp : Layer::Victory);
-    }
-    return Layer(cached);
+    static const Layer detected = [] {
+        std::wstring path(32768, L'\0');  // long paths too: a cut-off path would name the wrong program
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+        if (length == 0 || length >= path.size()) return Layer::Victory;
+        path.resize(length);
+        const size_t slash = path.find_last_of(L"\\/");
+        const std::wstring folder = slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
+        const wchar_t* name = path.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
+        if (_wcsnicmp(name, L"vodka", 5) == 0) return Layer::Vodka;
+        if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
+        if (_wcsnicmp(name, L"larp", 4) == 0) {
+            const DWORD a = GetFileAttributesW((folder + L"vodka-launcher.exe").c_str());
+            return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY) ? Layer::Vodka : Layer::Larp;
+        }
+        return Layer::Victory;
+    }();
+    return detected;
 }
 bool underDarner() { return layer() == Layer::Darner; }
 const char* layerName() {
     switch (layer()) {
         case Layer::Darner: return "darner";
         case Layer::Larp: return "larp (CNF)";
+        case Layer::Vodka: return "Vodka";
         default: return "VIctory";
     }
 }
@@ -664,6 +679,14 @@ std::string bindKeyName(int vk) {
     return util::fmt("Key %d", vk);
 }
 bool reservedKey(int vk, std::string* who) {
+    if (layer() == Layer::Vodka && vk >= VK_F5 && vk <= VK_F10) {
+        static const char* const actions[] = {
+            "Vodka's Force On-Foot toggle", "Vodka's cursor lock", "Vodka's first-person view",
+            "Vodka's vehicle camera auto-center", "Vodka's performance HUD", "Vodka's settings menu",
+        };
+        if (who) *who = actions[vk - VK_F5];
+        return true;
+    }
     if (underDarner() && (vk == VK_F1 || vk == VK_F2 || vk == VK_F3 || vk == VK_F7 || vk == VK_F8)) {
         if (who) *who = vk == VK_F1 ? "darner's settings menu" : vk == VK_F2 ? "darner's what-limits-fps line"
                       : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
@@ -679,8 +702,12 @@ bool reservedKey(int vk, std::string* who) {
 // A key you picked that Kerosene keeps: one it can use, and not one the emulator has (it would do both).
 static bool pickedKey(int vk) { return vk && !keyName(vk).empty() && !reservedKey(vk, nullptr); }
 int autoHotkey(Hotkey h) {
-    const Layer l = layer();
-    return (l == Layer::Darner ? kAutoDarner : l == Layer::Larp ? kAutoLarp : kAutoVictory)[int(h)];
+    switch (layer()) {
+        case Layer::Darner: return kAutoDarner[int(h)];
+        case Layer::Larp: return kAutoLarp[int(h)];
+        case Layer::Vodka: return kAutoVodka[int(h)];
+        default: return kAutoVictory[int(h)];
+    }
 }
 // The key in effect: the one you picked, else this emulator's automatic one, else (when a key you picked for
 // another hotkey, or an automatic one before it, has that) the first spare nobody has. Two hotkeys never share a key.
