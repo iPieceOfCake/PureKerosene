@@ -27,17 +27,27 @@ uint8_t* g_target = nullptr;
 CommitFn g_orig = nullptr;     // trampoline
 uint8_t* g_tramp = nullptr;
 bool g_installed = false;
-volatile uint64_t g_obj = 0;   // the object from the last real change
-volatile uint64_t g_vt = 0;
-volatile uint32_t g_seen = 0;
+// What the game's cash notice call needs, copied from the object while a real change is being handled.
+volatile bool g_have = false;
+volatile uint32_t g_type = 0, g_id = 0, g_mask = 0x1FFFF, g_seen = 0;
+volatile uint8_t g_flag = 0;
+typedef void(__fastcall* PostFn)(uint32_t type, int64_t bank, int64_t cash, uint32_t id, uint8_t flag, uint32_t mask);
 
 void __fastcall detour(void* record) {
     __try {
         const uint64_t obj = *reinterpret_cast<const uint64_t*>(reinterpret_cast<uint8_t*>(record) + 0x28);
-        if (obj && *reinterpret_cast<const uint64_t*>(obj)) {
-            g_obj = obj;
-            g_vt = *reinterpret_cast<const uint64_t*>(obj);
-            g_seen = g_seen + 1;
+        if (obj) {
+            const uint64_t vt = *reinterpret_cast<const uint64_t*>(obj);
+            const uint64_t desc = reinterpret_cast<uint64_t(__fastcall*)(uint64_t)>(*reinterpret_cast<const uint64_t*>(vt + 0x68))(obj);
+            const uint8_t flag = reinterpret_cast<uint8_t(__fastcall*)(uint64_t, uint32_t)>(*reinterpret_cast<const uint64_t*>(vt + 0x90))(obj, 0x97039A97u);
+            if (desc) {
+                g_type = *reinterpret_cast<const uint32_t*>(desc + 0x10);
+                g_id = *reinterpret_cast<const uint32_t*>(obj + 0x118);
+                g_flag = flag;
+                g_mask = flag ? *reinterpret_cast<const uint32_t*>(obj + 0x16C) : 0x1FFFFu;
+                g_have = true;
+                if (g_seen++ == 0) util::log("cash notice: learned type %08X id %08X flag %u mask %05X", g_type, g_id, flag, g_mask);
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -99,25 +109,20 @@ void set(bool on) {
     }
 }
 
-bool armed() { return g_installed && g_obj && g_seen; }
+bool armed() { return g_installed && g_have; }
 bool installed() { return g_installed; }
 
-// Replays the game's own end-of-change call for a gain. bank / cash are the positive changes.
+// The game's own cash event for a gain (the call it makes at the end of a pickup or transfer).
 bool post(int64_t bank, int64_t cash) {
-    if (!g_installed || !g_obj || (bank <= 0 && cash <= 0)) return false;
+    if (!g_installed || !g_have || (bank <= 0 && cash <= 0)) return false;
     __try {
-        // the object must still be the same kind of thing we saw
-        if (*reinterpret_cast<const uint64_t*>(g_obj) != g_vt) { g_obj = 0; return false; }
-        alignas(16) uint8_t rec[0x40];
-        memset(rec, 0, sizeof rec);
-        *reinterpret_cast<int64_t*>(rec + 0x08) = bank > 0 ? bank : 0;
-        *reinterpret_cast<int64_t*>(rec + 0x18) = bank > 0 ? 0 : cash;
-        *reinterpret_cast<uint64_t*>(rec + 0x28) = g_obj;
-        g_orig(rec);  // the original function, so our own detour doesn't see it
+        const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+        reinterpret_cast<PostFn>(base + 0x03326090)(g_type, bank > 0 ? bank : 0, bank > 0 ? 0 : cash, g_id, g_flag, g_mask);
+        util::log("cash notice: posted type %08X bank %lld cash %lld", g_type, (long long)bank, (long long)cash);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         util::log("cash notice: the game's call faulted, notice off");
-        g_obj = 0;
+        g_have = false;
         return false;
     }
 }
