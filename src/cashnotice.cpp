@@ -66,6 +66,18 @@ void __fastcall detour(void* record) {
                 line[len] = 0;
                 util::log("cash notice: change #%d called from:%s", logged, line);
                 util::log("cash notice: change #%d list count %u, +0x20 %u", logged, *reinterpret_cast<const uint32_t*>(r + 0x34), r[0x20]);
+                // the transaction object's own copy of its parameters (+0x150 params vtable, +0x158 = params+8, ..., +0x170 list)
+                const uint64_t base2 = reinterpret_cast<uint64_t>(getGameBase());
+                char hx[600]; int hl = 0;
+                for (int k = 0x150; k < 0x190; k += 4) hl += snprintf(hx + hl, sizeof hx - hl, " %08X", *reinterpret_cast<const uint32_t*>(obj + k));
+                util::log("cash notice: change #%d object vtable game+%llX params:%s", logged, (unsigned long long)(vt - base2), hx);
+                const uint32_t cnt = *reinterpret_cast<const uint32_t*>(obj + 0x174);
+                const uint32_t* lst = *reinterpret_cast<uint32_t* const*>(obj + 0x178);
+                if (cnt && cnt < 16 && lst) {
+                    hl = 0;
+                    for (uint32_t k = 0; k < cnt; k++) hl += snprintf(hx + hl, sizeof hx - hl, " %08X", lst[k]);
+                    util::log("cash notice: change #%d list:%s", logged, hx);
+                }
             }
             if (desc && (bankD > 0 || cashD > 0)) {
                 g_type = *reinterpret_cast<const uint32_t*>(desc + 0x10);
