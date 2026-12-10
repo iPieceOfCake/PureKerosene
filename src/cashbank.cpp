@@ -178,6 +178,23 @@ void build(ui::Menu& m) {
     }).exp();
     m.info("Safe / Stash Bag", "Cash kept in the safe or stash bag.", [] { const auto& b = balances(); return b.ok ? money(b.stash) : std::string("n/a"); }).exp();
     m.info("Total Net Cash", "The game's own total (pocket cash, BuckMe checking and the stash).", [] { const auto& b = balances(); return b.ok ? money(b.total) : std::string("n/a"); }).exp();
+    for (int k = 0; k < 2; k++) {
+        const bool bank = k == 1;
+        m.action(bank ? "Test: Pay -$1,000 From BuckMe (EXP)" : "Test: Pay -$1,000 From Pocket Cash (EXP)",
+                 "Experimental: the game's own payment with a negative amount. Only runs with at least $1,000 in the account.", [bank] {
+            balances(true);
+            const int64_t pocket = balances().pocket, checking = balances().checking;
+            if ((bank ? checking : pocket) < 1000) return util::notify("Needs at least $1,000 in the account for this test");
+            const bool ok = cashpay::negativeTest(bank, 1000);
+            util::log("cash pay: negative test (%s) sent %d, before: pocket %lld, BuckMe %lld", bank ? "BuckMe" : "pocket", ok ? 1 : 0, (long long)pocket, (long long)checking);
+            util::notify(ok ? "Test sent: check the balance and press Log Balances" : "Test not sent (see the log)");
+        });
+    }
+    m.action("Log Balances", "Writes the live balances to the log.", [] {
+        balances(true);
+        util::log("cash pay: now: pocket %lld, BuckMe %lld, stash %lld", (long long)balances().pocket, (long long)balances().checking, (long long)balances().stash);
+        util::notify("Balances written to the log");
+    });
     m.action("Refresh Live Balances", "Reads the balances again now.", [] { balances(true); util::notify("Balances refreshed"); });
     m.action("Repair Overflowed Cash Caps", "If an account holds more than the game allows (pocket cash over $20,000 makes shops reject your purchases), "
              "brings it back down to the limit.", [] { repairCaps(); });
