@@ -459,6 +459,35 @@ void probeLimits() {
     }
 }
 
+// BuckMe's limit on this save. The cash items share one limits table (item->[+0x38]->[+0x40]); on a save that allows
+// $100,000 it holds +0x60 = 100,000, +0xA0 = 20,000 (pocket cash), +0xF0 = 100,000, +0x110 = 1,000,000. A payment above
+// +0x60 is paid as $1, so that is the most one BuckMe payment can be. Read live each time; 0 if it can't be read or
+// looks wrong. +0xF0 is logged beside it, so a save further on shows which of the two grows.
+int64_t bankLimit() {
+    if (g_faulted || !check()) return 0;
+    uint64_t ped = 0;
+    if (!guardedPed(&ped)) return 0;
+    int64_t out = 0;
+    __try {
+        Scan scan{};
+        scan.lookup = reinterpret_cast<ItemLookupFn>(g_base + kItemLookupRva);
+        if (guardedCollect(ped, 0x545AA73Au, &scan) != 0 || scan.count == 0) return 0;
+        uint64_t idef = 0, table = 0;
+        int32_t lim = 0, alt = 0;
+        if (!peek(scan.items[0] + 0x38, &idef, 8) || !idef || !peek(idef + 0x40, &table, 8) || !table) return 0;
+        if (!peek(table + 0x60, &lim, 4) || !peek(table + 0xF0, &alt, 4)) return 0;
+        static int32_t logged = -1, loggedAlt = -1;
+        if (lim != logged || alt != loggedAlt) {
+            logged = lim, loggedAlt = alt;
+            util::log("BuckMe limit on this save: %d (limits table +0x60; +0xF0 = %d)", lim, alt);
+        }
+        if (lim >= kWalletCap && lim <= kBuckMeCap) out = lim;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return out;
+}
+
 Result balances(int64_t out[4]) {
     if (g_faulted) return Result::Faulted;
     if (!check()) return Result::Unsupported;
@@ -482,6 +511,7 @@ bool supported(std::string* why) {
 Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
 Result probe(uint32_t, std::vector<int64_t>*) { return Result::Unsupported; }
 void probeLimits() {}
+int64_t bankLimit() { return 0; }
 Result balances(int64_t*) { return Result::Unsupported; }
 Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }

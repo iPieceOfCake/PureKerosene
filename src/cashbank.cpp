@@ -80,9 +80,13 @@ void report(Account a, wallet::Result r, int64_t before, int64_t after, const ch
 // Gains in BuckMe and pocket cash go through the game's own payments, so they show the way the game's own money does:
 // BuckMe with a notice and an "Unknown" entry in the app, pocket cash with the cash sound and the counter. Both update
 // the HUD at once. False: not available, so the caller edits the balance directly.
-// The most one add pays in: pocket cash $20,000; BuckMe its account limit ($1,000,000 at most). What the account
-// can't hold is the game's to handle, as with any payment.
-int64_t addLimit(Account a) { return a == Pocket ? wallet::kWalletCap : wallet::kBuckMeCap; }
+// The most one add pays in: pocket cash $20,000; BuckMe the save's own limit, read live ($100,000 early on, $1,000,000
+// at most). The game pays anything above that limit as $1. If the limit can't be read, $100,000 is the safe guess.
+int64_t addLimit(Account a) {
+    if (a == Pocket) return wallet::kWalletCap;
+    const int64_t live = wallet::bankLimit();
+    return std::min(live > 0 ? live : int64_t(100000), wallet::kBuckMeCap);
+}
 
 bool payInto(Account a, int64_t amount) {
     if (a == Stash || !cashpay::supported()) return false;
