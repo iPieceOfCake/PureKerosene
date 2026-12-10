@@ -40,13 +40,23 @@ void __fastcall detour(void* record) {
             const uint64_t vt = *reinterpret_cast<const uint64_t*>(obj);
             const uint64_t desc = reinterpret_cast<uint64_t(__fastcall*)(uint64_t)>(*reinterpret_cast<const uint64_t*>(vt + 0x68))(obj);
             const uint8_t flag = reinterpret_cast<uint8_t(__fastcall*)(uint64_t, uint32_t)>(*reinterpret_cast<const uint64_t*>(vt + 0x90))(obj, 0x97039A97u);
-            if (desc) {
+            const uint8_t* r = reinterpret_cast<const uint8_t*>(record);
+            const int64_t bankD = *reinterpret_cast<const int64_t*>(r + 8), cashD = *reinterpret_cast<const int64_t*>(r + 0x18);
+            static int logged = 0;
+            if (logged < 40) {
+                logged++;
+                util::log("cash notice: change #%d: bank %lld, +0x10 %lld, cash %lld, tag %u, type %08X id %08X flag %u mask %X", logged, (long long)bankD,
+                          (long long)*reinterpret_cast<const int64_t*>(r + 0x10), (long long)cashD, *reinterpret_cast<const uint32_t*>(r),
+                          desc ? *reinterpret_cast<const uint32_t*>(desc + 0x10) : 0u, *reinterpret_cast<const uint32_t*>(obj + 0x118), flag,
+                          flag ? *reinterpret_cast<const uint32_t*>(obj + 0x16C) : 0x1FFFFu);
+            }
+            if (desc && (bankD > 0 || cashD > 0)) {
                 g_type = *reinterpret_cast<const uint32_t*>(desc + 0x10);
                 g_id = *reinterpret_cast<const uint32_t*>(obj + 0x118);
                 g_flag = flag;
                 g_mask = flag ? *reinterpret_cast<const uint32_t*>(obj + 0x16C) : 0x1FFFFu;
                 g_have = true;
-                if (g_seen++ == 0) util::log("cash notice: learned type %08X id %08X flag %u mask %05X", g_type, g_id, flag, g_mask);
+                if (g_seen++ < 3) util::log("cash notice: learned type %08X id %08X flag %u mask %05X", g_type, g_id, flag, g_mask);
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
