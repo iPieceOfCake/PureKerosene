@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds PureKerosene's ViceHook.dll: ViceHook's larp-support branch at the commit the stock larp build ships
-# (1f455cf, 0.3.2, matches the installed DLL), plus purekerosene.patch:
+# Builds PureKerosene's ViceHook.dll: ViceHook's larp-support branch at a204bbb (0.3.2 plus the pad fix Kerosene 0.10.1
+# ships: SDL pads read from the layer's own reads, no freeze when a Bluetooth DualSense drops), plus purekerosene.patch:
 #   - no Insert hotkey (a stray press reloaded every plugin and dropped the DX12 menu); the console (`) and its
 #     reload command stay
 #   - an export, reloadPlugins(), for PureKerosene's Render & Experimental > Reload Plugins
@@ -9,7 +9,7 @@ set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 w="$here/build"; mkdir -p "$w"; cd "$w"
 [ -d vicehook ] || git clone -q https://github.com/ACDevkit/vicehook.git vicehook
-cd vicehook && git fetch -q origin larp-support && git checkout -q -f 1f455cf && git apply "$here/purekerosene.patch" && cd ..
+cd vicehook && git fetch -q origin larp-support && git checkout -q -f a204bbb && git apply "$here/purekerosene.patch" && cd ..
 [ -d minhook ] || git clone -q --depth 1 --branch v1.3.3 https://github.com/TsudaKageyu/minhook.git minhook
 mkdir -p obj && rm -f obj/*.o
 CXX="python3 -m ziglang c++ -target x86_64-windows-gnu -std=c++17 -O2 -fms-extensions -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS -include share.h -Ivicehook/sdk/inc -Ivicehook/src -Iminhook/include"
