@@ -403,8 +403,9 @@ Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks) {
 }
 
 // The save's cash limits, read live from the limits table the cash items share (item->[+0x38]->[+0x40]). On a save
-// early in the story (found 2026-12-09, again 2026-12-11) it holds +0x60 = 100,000 (the most one BuckMe payment can
-// be: above it the game pays $1), +0xA0 = 20,000 (pocket cash), +0xF0 = 100,000, +0x110 = 1,000,000 (BuckMe's ceiling).
+// early in the story (found 2026-12-09, again 2026-12-11) it holds +0x60 = 100,000, +0xA0 = 20,000 (pocket cash),
+// +0xF0 = 100,000, +0x110 = 1,000,000. +0x60 is the BuckMe account's limit: the app shows "Limit $100K" on that save
+// (screenshot, 2026-12-11), and a payment above it is paid as $1. +0x110 is not the account's limit (maybe the top tier).
 // Menyoo DX12 (3.7.0 to 4.0.1 notes) found the limits change by chapter (Ch1 to Ch4), so nothing here is fixed: each
 // is read each time, and the whole table is logged when it changes, so a later chapter shows which slots grow.
 // A slot that can't be read or looks wrong is 0 (the callers then use kWalletCap / kBuckMeCap).
@@ -431,17 +432,15 @@ Limits limits() {
     if (!got) return l;
     auto at = [&](int off) { return int64_t(raw[(off - 0x40) / 4]); };
     auto sane = [](int64_t v) { return v >= 1000 && v <= 2000000000LL ? v : int64_t(0); };
-    l.payment = sane(at(0x60));
     l.pocket = sane(at(0xA0));
-    l.bank = sane(at(0x110));
-    if (l.bank && l.payment > l.bank) l.payment = l.bank;
+    l.bank = sane(at(0x60));  // the BuckMe app's "Limit"
     static int32_t last[0x48] = {};
     static bool logged = false;
     if (!logged || memcmp(last, raw, sizeof raw) != 0) {
         logged = true;
         memcpy(last, raw, sizeof raw);
-        util::log("cash limits on this save: pocket %lld (+0xA0), one BuckMe payment %lld (+0x60), BuckMe %lld (+0x110), +0xF0 = %d",
-                  (long long)l.pocket, (long long)l.payment, (long long)l.bank, raw[(0xF0 - 0x40) / 4]);
+        util::log("cash limits on this save: pocket %lld (+0xA0), BuckMe %lld (+0x60); +0xF0 = %d, +0x110 = %d",
+                  (long long)l.pocket, (long long)l.bank, raw[(0xF0 - 0x40) / 4], raw[(0x110 - 0x40) / 4]);
         std::string row;
         for (int i = 0; i < 0x48; ++i) {
             if (!raw[i]) continue;
@@ -451,7 +450,7 @@ Limits limits() {
     }
     return l;
 }
-int64_t bankLimit() { return limits().payment; }
+int64_t bankLimit() { return limits().bank; }
 int64_t pocketCap() { const int64_t v = limits().pocket; return v ? v : kWalletCap; }
 int64_t bankCap() { const int64_t v = limits().bank; return v ? v : kBuckMeCap; }
 

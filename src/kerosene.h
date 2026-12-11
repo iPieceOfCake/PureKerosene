@@ -190,17 +190,17 @@ bool pocket(int64_t amount);      // pocket cash, the game's "give this characte
 namespace wallet {
 enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };
 enum class Bucket { Wallet, Bank, Stash };  // the game's three money containers; BuckMe is one of Bank / Stash (research\cash\NOTES.md)
-constexpr int64_t kBuckMeCap = 1000000;    // BuckMe's ceiling early in the story: the fallback when the live one (bankCap) can't be read
+constexpr int64_t kBuckMeCap = 100000;     // the BuckMe account's limit early in the story: the fallback when the live one (bankCap) can't be read
 constexpr int64_t kWalletCap = 20000;       // pocket cash limit early in the story (above it shops reject purchases): the fallback for pocketCap
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
 Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);
 int64_t bankLimit();   // BuckMe's limit on this save, read live (the most one payment can be); 0 if unknown
-struct Limits { int64_t pocket = 0, payment = 0, bank = 0; };  // 0: couldn't be read
-Limits limits();       // the save's cash limits, read live: pocket cash, one BuckMe payment, BuckMe's ceiling (they change by chapter)
+struct Limits { int64_t pocket = 0, bank = 0; };  // 0: couldn't be read
+Limits limits();       // the save's cash limits, read live: pocket cash and the BuckMe account (they change by chapter)
 int64_t pocketCap();   // pocket cash limit on this save (kWalletCap if it can't be read)
-int64_t bankCap();     // BuckMe's ceiling on this save (kBuckMeCap if it can't be read)
+int64_t bankCap();     // the BuckMe account's limit on this save, as the app shows it (kBuckMeCap if it can't be read)
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter
 // Wallet: capped at pocketCap() (a larger amount is cut to it). Bank (BuckMe): the game's whole bank balance, up to bankCap(); Set lowers other bank stacks (savings) if needed.
