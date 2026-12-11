@@ -208,6 +208,8 @@ uint64_t gameBase();                                   // 0 off build 1.0.2.1
 struct InvLink { uint64_t entry = 0, own = 0, story = 0; uint32_t handle = 0; };  // a model using the story character's inventory
 bool linkInventory(uint64_t modelA, uint64_t modelB, uint64_t storyA, uint64_t storyB, InvLink* out);  // Model Changer
 bool unlinkInventory(const InvLink& link);  // before the model is deleted
+uint64_t handleEntry(uint32_t handle);       // Model Swap Watch: a handle's entry in the game's table (0: unknown)
+bool readBytes(uint64_t addr, void* out, size_t n);  // Model Swap Watch: read only
 uint64_t linkTarget(const InvLink& link);   // what the model's entry points at now (0: can't be read)
 bool playerPedBytes(uint64_t* addr, void* out, size_t n);  // the controlled ped's object, read only (Model Swap Watch)
 int64_t pocketCap();   // pocket cash limit on this save (kWalletCap if it can't be read)

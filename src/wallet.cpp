@@ -553,6 +553,14 @@ uint64_t linkTarget(const InvLink& l) {
     if (!guardedEntry(l.handle, &entry) || entry != l.entry) return 0;
     return peek(entry + 0x18, &now, 8) ? now : 0;
 }
+// Model Swap Watch: a ped's handle entry address (0 if unknown). Read only.
+uint64_t handleEntry(uint32_t handle) {
+    if (!handle || g_faulted || !entryCodeOk()) return 0;
+    uint64_t e = 0;
+    return guardedEntry(handle, &e) ? e : 0;
+}
+// Model Swap Watch: `n` bytes at `addr` (VirtualQuery checked). Read only.
+bool readBytes(uint64_t addr, void* out, size_t n) { return addr && peek(addr, out, n); }
 bool unlinkInventory(const InvLink& l) {
     if (!l.entry) return true;
     if (g_faulted || !entryCodeOk()) return false;
@@ -619,6 +627,8 @@ uint64_t gameBase() { return 0; }
 bool linkInventory(uint64_t, uint64_t, uint64_t, uint64_t, InvLink* out) { *out = InvLink{}; return false; }
 bool unlinkInventory(const InvLink&) { return true; }
 uint64_t linkTarget(const InvLink&) { return 0; }
+uint64_t handleEntry(uint32_t) { return 0; }
+bool readBytes(uint64_t, void*, size_t) { return false; }
 Limits limits() { return Limits{}; }
 int64_t pocketCap() { return kWalletCap; }
 int64_t bankCap() { return kBuckMeCap; }

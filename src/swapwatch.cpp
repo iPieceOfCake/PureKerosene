@@ -146,6 +146,34 @@ void dumpInventoryCode() {
     util::log("swap watch: code copied: %zu functions", seen.size());
 }
 
+// One second after a swap: the controlled ped's handle entry (0x40), its script object (0x300) and the story
+// character's inventory owner (0x530, one whole object), as hex, to compare another menu's swap with ours offline.
+Ped g_dumpPed;
+double g_dumpAt = 0;
+void hexDump(const char* what, uint64_t addr, size_t n) {
+    std::vector<uint8_t> b(n);
+    if (!wallet::readBytes(addr, b.data(), n)) { util::log("swap watch: dump %s at %llX: not readable", what, (unsigned long long)addr); return; }
+    for (size_t o = 0; o < n; o += 32) {
+        std::string hex;
+        for (size_t i = 0; i < 32 && o + i < n; ++i) hex += util::fmt("%02X", b[o + i]);
+        util::log("swap watch: dump %s +%03zX: %s", what, o, hex.c_str());
+    }
+}
+void dumpObjects() {
+    const Ped me = game::me();
+    if (!game::exists(me) || me != g_dumpPed) return;
+    wallet::PedLink l, j;
+    if (!wallet::pedLink(me.a, me.b, &l) || !l.ok) return;
+    const Ped jason = storyPed(0x072B3FF4u), lucia = storyPed(0xD058819Fu);
+    const Ped story = game::exists(jason) && jason != me ? jason : lucia;
+    wallet::pedLink(story.a, story.b, &j);
+    util::log("swap watch: dumps of the ped you control (handle %08X) and %s's inventory owner %llX", l.handle,
+              story == jason ? "Jason" : "Lucia", (unsigned long long)j.phys);
+    hexDump("entry", wallet::handleEntry(l.handle), 0x40);
+    hexDump("script", l.script, 0x300);
+    if (j.ok && j.phys) hexDump("owner", j.phys, 0x530);
+}
+
 void report(const char* why) {
     const Ped me = game::me();
     const Ped jason = storyPed(0x072B3FF4u), lucia = storyPed(0xD058819Fu);
@@ -175,6 +203,7 @@ void report(const char* why) {
     util::log("swap watch: limits: pocket %lld, BuckMe %lld", (long long)l.pocket, (long long)l.bank);
     if (game::exists(me)) util::log("swap watch: weapons you have: %s", weapons::inventory(me).c_str());
     snapshot(me, jason, lucia);
+    g_dumpPed = me, g_dumpAt = util::now() + 1.0;  // a second later: dumps (the first look gives the baseline)
 }
 
 }  // namespace
@@ -204,6 +233,7 @@ void tick(double now) {
         follow();
         ++g_followStep;
     }
+    if (g_dumpAt && now >= g_dumpAt) { g_dumpAt = 0; dumpObjects(); }
     if (now < g_next) return;
     g_next = now + 0.2;
     const Ped me = game::me();
