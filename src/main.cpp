@@ -174,6 +174,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (!reserved) game::unlinkInventory();  // a model you are: its own inventory owner back (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         moneytrace::set(false);
+        swapwatch::shutdown();    // the ammo setter watch off (no natives)
         gfx::stop();
         pausemenu::shutdown();    // the pause thread off (a short wait)
         padmute::restore();       // the game's pad functions back in its import table (no natives)

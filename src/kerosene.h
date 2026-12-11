@@ -139,7 +139,7 @@ bool keyDown(int vk);
 int takePresses(int vk);
 void clearKeys();
 }  // namespace pausemenu
-namespace swapwatch { bool* flag(); void toggled(); void tick(double now); }  // Model Swap Watch (Maintenance): read-only log of model swaps
+namespace swapwatch { bool* flag(); void toggled(); void tick(double now); void shutdown(); }  // Model Swap Watch (Maintenance): read-only log of model swaps
 namespace padmute {
 void set(bool on);   // pad readings the game's import table sees: zero while on
 void guard(bool on); // keep the menu's pad combo away from the game (on whenever the combo opens the menu)

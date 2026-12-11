@@ -9,6 +9,8 @@
 //    that links the model to the story character's inventory shows which field it set.
 #include "kerosene.h"
 #include <windows.h>
+#include <atomic>
+#include "MinHook.h"
 #include <cstring>
 #include <set>
 #include <vector>
@@ -182,6 +184,94 @@ void dumpObjects() {
     if (j.ok && j.phys) hexDump("owner", j.phys, 0x530);
 }
 
+// ---- the game's ammo setters, watched read only (2026-12-11) ------------------------------------------------------
+// KillianG/gta6-mod-sdk (MIT), src/game/ammo.cpp: the title writes a weapon's clip and total through two setters,
+// (weapon*, value, record), game+DFA360 and game+DFB290. A weapon reports its counts to its ammo store at +0x348
+// (vtable game+6396DB0); the store's holder is [store - 8], the ped object the wallet walks (an inventory owner). The
+// detours note the call and call the game's own function unchanged; the script thread prints the notes, naming the
+// holder (Jason's owner, Lucia's, the model's own). Only while the Model Swap Watch is on.
+constexpr uint64_t kSetClipRva = 0x00DFA360, kSetTotalRva = 0x00DFB290, kStoreVtRva = 0x06396DB0;
+const uint8_t kSetClipSig[12] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28};
+const uint8_t kSetTotalSig[12] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x78};
+using SetFn = uint64_t(__fastcall*)(uint64_t weapon, int32_t value, int32_t record);
+SetFn g_origClip = nullptr, g_origTotal = nullptr;
+void* g_clipTarget = nullptr;
+void* g_totalTarget = nullptr;
+bool g_ammoHooked = false;
+struct AmmoNote { uint64_t weapon, store, storeVt, holder, world; int32_t value, record; bool total; };
+constexpr int kNotes = 128;
+AmmoNote g_notes[kNotes];
+std::atomic<uint32_t> g_noteHead{0};
+uint32_t g_noteTail = 0;
+uint64_t g_gameBase = 0;
+void note(uint64_t weapon, int32_t value, int32_t record, bool total) {
+    AmmoNote n{weapon, 0, 0, 0, 0, value, record, total};
+    __try {
+        n.store = *reinterpret_cast<const uint64_t*>(weapon + 0x348);
+        n.world = *reinterpret_cast<const uint64_t*>(weapon + 0x340);
+        if (n.store) {
+            n.storeVt = *reinterpret_cast<const uint64_t*>(n.store);
+            n.holder = *reinterpret_cast<const uint64_t*>(n.store - 8);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    const uint32_t i = g_noteHead.fetch_add(1, std::memory_order_relaxed);
+    g_notes[i % kNotes] = n;
+}
+uint64_t __fastcall hkSetClip(uint64_t weapon, int32_t value, int32_t record) {
+    if (g_on && weapon) note(weapon, value, record, false);
+    return g_origClip(weapon, value, record);
+}
+uint64_t __fastcall hkSetTotal(uint64_t weapon, int32_t value, int32_t record) {
+    if (g_on && weapon) note(weapon, value, record, true);
+    return g_origTotal(weapon, value, record);
+}
+void hookAmmo() {
+    if (g_ammoHooked) return;
+    g_gameBase = wallet::gameBase();
+    if (!g_gameBase) return;
+    uint8_t a[12], b[12];
+    if (!wallet::readBytes(g_gameBase + kSetClipRva, a, 12) || memcmp(a, kSetClipSig, 12) != 0 ||
+        !wallet::readBytes(g_gameBase + kSetTotalRva, b, 12) || memcmp(b, kSetTotalSig, 12) != 0) {
+        util::log("swap watch: the game's ammo setters aren't the expected code: not watched");
+        return;
+    }
+    const MH_STATUS st = MH_Initialize();
+    if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) return;
+    g_clipTarget = reinterpret_cast<void*>(g_gameBase + kSetClipRva);
+    g_totalTarget = reinterpret_cast<void*>(g_gameBase + kSetTotalRva);
+    if (MH_CreateHook(g_clipTarget, (void*)&hkSetClip, (void**)&g_origClip) != MH_OK) return;
+    if (MH_CreateHook(g_totalTarget, (void*)&hkSetTotal, (void**)&g_origTotal) != MH_OK) { MH_RemoveHook(g_clipTarget); return; }
+    if (MH_EnableHook(g_clipTarget) != MH_OK || MH_EnableHook(g_totalTarget) != MH_OK) {
+        MH_DisableHook(g_clipTarget); MH_DisableHook(g_totalTarget);
+        MH_RemoveHook(g_clipTarget); MH_RemoveHook(g_totalTarget);
+        return;
+    }
+    g_ammoHooked = true;
+    util::log("swap watch: watching the game's ammo setters (game+DFA360 clip, game+DFB290 total), read only");
+}
+// Script thread: print the notes, naming the holder. At most 24 lines a tick.
+void printNotes() {
+    const uint32_t head = g_noteHead.load(std::memory_order_relaxed);
+    if (head == g_noteTail) return;
+    if (head - g_noteTail > kNotes) g_noteTail = head - kNotes;
+    const Ped me = game::me();
+    wallet::PedLink lm, lj, ll;
+    const Ped jason = storyPed(0x072B3FF4u), lucia = storyPed(0xD058819Fu);
+    wallet::pedLink(me.a, me.b, &lm);
+    wallet::pedLink(jason.a, jason.b, &lj);
+    wallet::pedLink(lucia.a, lucia.b, &ll);
+    for (int n = 0; g_noteTail != head && n < 24; ++n, ++g_noteTail) {
+        const AmmoNote& a = g_notes[g_noteTail % kNotes];
+        const char* who = !a.holder ? "no holder" : a.holder == lj.phys ? "Jason's owner" : a.holder == ll.phys ? "Lucia's owner"
+                        : a.holder == lm.phys ? "the controlled ped's owner" : "another object";
+        util::log("swap watch: ammo %s = %d (record %d) on weapon %llX (world %llX): store %llX%s, holder %llX = %s; you are %s (%llX)",
+                  a.total ? "total" : "clip", a.value, a.record, (unsigned long long)a.weapon, (unsigned long long)a.world,
+                  (unsigned long long)a.store, a.store && a.storeVt != g_gameBase + kStoreVtRva ? " (not an ammo store)" : "",
+                  (unsigned long long)a.holder, who, peds::pedName(me).c_str(), (unsigned long long)lm.phys);
+    }
+}
+
 void report(const char* why) {
     const Ped me = game::me();
     const Ped jason = storyPed(0x072B3FF4u), lucia = storyPed(0xD058819Fu);
@@ -218,6 +308,17 @@ void report(const char* why) {
 
 bool* flag() { return &g_on; }
 
+// Unload: the detours live in this module, so they go before it does.
+void shutdown() {
+    g_on = false;
+    if (!g_ammoHooked) return;
+    MH_DisableHook(g_clipTarget);
+    MH_DisableHook(g_totalTarget);
+    MH_RemoveHook(g_clipTarget);
+    MH_RemoveHook(g_totalTarget);
+    g_ammoHooked = false;
+}
+
 void toggled() {
     if (g_on) {
         g_last = Ped{};
@@ -225,6 +326,7 @@ void toggled() {
         g_next = 0;
         util::log("swap watch: on");
         dumpInventoryCode();
+        hookAmmo();
         util::notify("Model Swap Watch on: swaps are written to ViceHook.log");
     } else {
         g_followStep = 2;
@@ -242,6 +344,7 @@ void tick(double now) {
         ++g_followStep;
     }
     if (g_dumpAt && now >= g_dumpAt) { g_dumpAt = 0; dumpObjects(); }
+    printNotes();
     if (now < g_next) return;
     g_next = now + 0.2;
     const Ped me = game::me();
