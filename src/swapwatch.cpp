@@ -198,14 +198,14 @@ SetFn g_origClip = nullptr, g_origTotal = nullptr;
 void* g_clipTarget = nullptr;
 void* g_totalTarget = nullptr;
 bool g_ammoHooked = false;
-struct AmmoNote { uint64_t weapon, store, storeVt, holder, world; int32_t value, record; bool total; };
+struct AmmoNote { uint64_t weapon, store, storeVt, holder, world, caller; int32_t value, record; bool total; };
 constexpr int kNotes = 128;
 AmmoNote g_notes[kNotes];
 std::atomic<uint32_t> g_noteHead{0};
 uint32_t g_noteTail = 0;
 uint64_t g_gameBase = 0;
-void note(uint64_t weapon, int32_t value, int32_t record, bool total) {
-    AmmoNote n{weapon, 0, 0, 0, 0, value, record, total};
+void note(uint64_t weapon, int32_t value, int32_t record, bool total, uint64_t caller) {
+    AmmoNote n{weapon, 0, 0, 0, 0, caller, value, record, total};
     __try {
         n.store = *reinterpret_cast<const uint64_t*>(weapon + 0x348);
         n.world = *reinterpret_cast<const uint64_t*>(weapon + 0x340);
@@ -219,11 +219,11 @@ void note(uint64_t weapon, int32_t value, int32_t record, bool total) {
     g_notes[i % kNotes] = n;
 }
 uint64_t __fastcall hkSetClip(uint64_t weapon, int32_t value, int32_t record) {
-    if (g_on && weapon) note(weapon, value, record, false);
+    if (g_on && weapon) note(weapon, value, record, false, reinterpret_cast<uint64_t>(__builtin_return_address(0)));
     return g_origClip(weapon, value, record);
 }
 uint64_t __fastcall hkSetTotal(uint64_t weapon, int32_t value, int32_t record) {
-    if (g_on && weapon) note(weapon, value, record, true);
+    if (g_on && weapon) note(weapon, value, record, true, reinterpret_cast<uint64_t>(__builtin_return_address(0)));
     return g_origTotal(weapon, value, record);
 }
 void hookAmmo() {
@@ -265,10 +265,26 @@ void printNotes() {
         const AmmoNote& a = g_notes[g_noteTail % kNotes];
         const char* who = !a.holder ? "no holder" : a.holder == lj.phys ? "Jason's owner" : a.holder == ll.phys ? "Lucia's owner"
                         : a.holder == lm.phys ? "the controlled ped's owner" : "another object";
-        util::log("swap watch: ammo %s = %d (record %d) on weapon %llX (world %llX): store %llX%s, holder %llX = %s; you are %s (%llX)",
+        const bool inGame = a.caller > g_gameBase && a.caller < g_gameBase + 0x10000000;
+        util::log("swap watch: ammo %s = %d (record %d) on weapon %llX (world %llX): store %llX%s, holder %llX = %s; you are %s (%llX); "
+                  "called from %s%llX",
                   a.total ? "total" : "clip", a.value, a.record, (unsigned long long)a.weapon, (unsigned long long)a.world,
                   (unsigned long long)a.store, a.store && a.storeVt != g_gameBase + kStoreVtRva ? " (not an ammo store)" : "",
-                  (unsigned long long)a.holder, who, peds::pedName(me).c_str(), (unsigned long long)lm.phys);
+                  (unsigned long long)a.holder, who, peds::pedName(me).c_str(), (unsigned long long)lm.phys,
+                  inGame ? "game+" : "outside the game: ", (unsigned long long)(inGame ? a.caller - g_gameBase : a.caller));
+        // a total write while you're a model: copy the calling code once (0x100 bytes before the call, 0x80 after)
+        static std::set<uint64_t> dumped;
+        if (a.total && inGame && game::transformed() && !dumped.count(a.caller) && dumped.size() < 12) {
+            dumped.insert(a.caller);
+            const uint64_t at = a.caller - 0x100;
+            std::vector<uint8_t> b(0x180);
+            if (wallet::readBytes(at, b.data(), b.size()))
+                for (size_t o = 0; o < b.size(); o += 32) {
+                    std::string hex;
+                    for (size_t i = 0; i < 32; ++i) hex += util::fmt("%02X", b[o + i]);
+                    util::log("swap watch: caller code game+%llX: %s", (unsigned long long)(at - g_gameBase + o), hex.c_str());
+                }
+        }
     }
 }
 
