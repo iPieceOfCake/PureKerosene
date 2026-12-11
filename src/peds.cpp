@@ -763,6 +763,7 @@ int buildMenu() {
             }
             for (const Character& c : kCharacters) {
                 const Character cc = c;
+                if (g_spawnHere && (c.hash == 0x072B3FF4u || c.hash == 0xD058819Fu)) continue;  // Jason and Lucia: not spawnable copies
                 if (g_spawnHere)
                     m.action(charName(c), "Spawn this story character next to you (only while the game has the character "
                              "loaded). An Unknown Character gets its name the first time the game has them loaded. Delete Last "
