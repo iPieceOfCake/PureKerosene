@@ -234,13 +234,14 @@ Result faulted(const char* where) {
 }
 
 // Add `v` to a bucket (absolute = false) or make it exactly `v` (absolute = true). `before` / `after` are what the game's own getter
-// reports (cash for the wallet, bank for BuckMe, whose total counts every bank stack); the wallet is held to kWalletCap, bank to kBuckMeCap.
+// reports (cash for the wallet, bank for BuckMe, whose total counts every bank stack); the wallet is held to the save's pocket limit, bank to
+// BuckMe's ceiling (both read live: pocketCap, bankCap).
 Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_t* afterOut, std::vector<Take>* plan = nullptr) {
     if (g_faulted) return Result::Faulted;
     if (!check()) return Result::Unsupported;
     if (v < 0 || (v == 0 && !absolute)) return Result::Invalid;  // Set may ask for 0 (the game may then delete the emptied item: Add needs a cash item to exist)
     const bool isWallet = bucket == Bucket::Wallet;
-    const int64_t limit = isWallet ? kWalletCap : kBuckMeCap;
+    const int64_t limit = isWallet ? pocketCap() : bankCap();  // the save's own limits, read live
     if (v > limit && absolute) v = limit;
 
     uint64_t ped = 0;
@@ -401,34 +402,58 @@ Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks) {
     return Result::Ok;
 }
 
-// BuckMe's limit on this save. The cash items share one limits table (item->[+0x38]->[+0x40]); on a save that allows
-// $100,000 it holds +0x60 = 100,000, +0xA0 = 20,000 (pocket cash), +0xF0 = 100,000, +0x110 = 1,000,000 (found 2026-12-09). A payment above
-// +0x60 is paid as $1, so that is the most one BuckMe payment can be. Read live each time; 0 if it can't be read or
-// looks wrong. +0xF0 is logged beside it, so a save further on shows which of the two grows.
-int64_t bankLimit() {
-    if (g_faulted || !check()) return 0;
-    uint64_t ped = 0;
-    if (!guardedPed(&ped)) return 0;
-    int64_t out = 0;
+// The save's cash limits, read live from the limits table the cash items share (item->[+0x38]->[+0x40]). On a save
+// early in the story (found 2026-12-09, again 2026-12-11) it holds +0x60 = 100,000 (the most one BuckMe payment can
+// be: above it the game pays $1), +0xA0 = 20,000 (pocket cash), +0xF0 = 100,000, +0x110 = 1,000,000 (BuckMe's ceiling).
+// Menyoo DX12 (3.7.0 to 4.0.1 notes) found the limits change by chapter (Ch1 to Ch4), so nothing here is fixed: each
+// is read each time, and the whole table is logged when it changes, so a later chapter shows which slots grow.
+// A slot that can't be read or looks wrong is 0 (the callers then use kWalletCap / kBuckMeCap).
+// The raw table, under SEH (no C++ objects here). False: not readable.
+bool guardedLimitsTable(uint64_t ped, int32_t* raw, size_t bytes) {
     __try {
         Scan scan{};
         scan.lookup = reinterpret_cast<ItemLookupFn>(g_base + kItemLookupRva);
-        if (guardedCollect(ped, 0x545AA73Au, &scan) != 0 || scan.count == 0) return 0;
+        if (guardedCollect(ped, 0x545AA73Au, &scan) != 0 || scan.count == 0) return false;
         uint64_t idef = 0, table = 0;
-        int32_t lim = 0, alt = 0;
-        if (!peek(scan.items[0] + 0x38, &idef, 8) || !idef || !peek(idef + 0x40, &table, 8) || !table) return 0;
-        if (!peek(table + 0x60, &lim, 4) || !peek(table + 0xF0, &alt, 4)) return 0;
-        static int32_t logged = -1, loggedAlt = -1;
-        if (lim != logged || alt != loggedAlt) {
-            logged = lim, loggedAlt = alt;
-            util::log("BuckMe limit on this save: %d (limits table +0x60; +0xF0 = %d)", lim, alt);
-        }
-        if (lim >= kWalletCap && lim <= kBuckMeCap) out = lim;
+        if (!peek(scan.items[0] + 0x38, &idef, 8) || !idef || !peek(idef + 0x40, &table, 8) || !table) return false;
+        return peek(table + 0x40, raw, bytes);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
+        return false;
     }
-    return out;
 }
+Limits limits() {
+    Limits l;
+    if (g_faulted || !check()) return l;
+    uint64_t ped = 0;
+    if (!guardedPed(&ped)) return l;
+    int32_t raw[0x48] = {};  // +0x40 .. +0x160, 4 bytes each
+    const bool got = guardedLimitsTable(ped, raw, sizeof raw);
+    if (!got) return l;
+    auto at = [&](int off) { return int64_t(raw[(off - 0x40) / 4]); };
+    auto sane = [](int64_t v) { return v >= 1000 && v <= 2000000000LL ? v : int64_t(0); };
+    l.payment = sane(at(0x60));
+    l.pocket = sane(at(0xA0));
+    l.bank = sane(at(0x110));
+    if (l.bank && l.payment > l.bank) l.payment = l.bank;
+    static int32_t last[0x48] = {};
+    static bool logged = false;
+    if (!logged || memcmp(last, raw, sizeof raw) != 0) {
+        logged = true;
+        memcpy(last, raw, sizeof raw);
+        util::log("cash limits on this save: pocket %lld (+0xA0), one BuckMe payment %lld (+0x60), BuckMe %lld (+0x110), +0xF0 = %d",
+                  (long long)l.pocket, (long long)l.payment, (long long)l.bank, raw[(0xF0 - 0x40) / 4]);
+        std::string row;
+        for (int i = 0; i < 0x48; ++i) {
+            if (!raw[i]) continue;
+            row += util::fmt(" +%X=%d", 0x40 + i * 4, raw[i]);
+        }
+        util::log("cash limits table (non-zero int32 slots):%s", row.c_str());
+    }
+    return l;
+}
+int64_t bankLimit() { return limits().payment; }
+int64_t pocketCap() { const int64_t v = limits().pocket; return v ? v : kWalletCap; }
+int64_t bankCap() { const int64_t v = limits().bank; return v ? v : kBuckMeCap; }
 
 Result balances(int64_t out[4]) {
     if (g_faulted) return Result::Faulted;
@@ -453,6 +478,9 @@ bool supported(std::string* why) {
 Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
 Result probe(uint32_t, std::vector<int64_t>*) { return Result::Unsupported; }
 int64_t bankLimit() { return 0; }
+Limits limits() { return Limits{}; }
+int64_t pocketCap() { return kWalletCap; }
+int64_t bankCap() { return kBuckMeCap; }
 Result balances(int64_t*) { return Result::Unsupported; }
 Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
