@@ -833,6 +833,11 @@ int buildMenu() {
             }
         }
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
+        // Model Changer > Player & Protagonists: the two Lucia models aren't listed (Become Lucia is)
+        if (!g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty())
+            m.items.erase(std::remove_if(m.items.begin(), m.items.end(), [](const ui::Item& it) {
+                              return it.label == "Lucia" || it.label == "Lucia with Armored Outfit";
+                          }), m.items.end());
         // Ped Spawner > Player & Protagonists: Jason, Lucia and Lucia with Armored Outfit first, under the search row
         if (g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty()) {
             int at = 1;
