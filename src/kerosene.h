@@ -205,7 +205,7 @@ Limits limits();       // the save's cash limits, read live: pocket cash and the
 struct PedLink { bool ok = false; uint64_t script = 0; uint32_t handle = 0; uint64_t phys = 0, vtbl = 0, vfn1 = 0; int32_t at8 = 0, invId = -1; };
 bool pedLink(uint64_t a, uint64_t b, PedLink* out);  // Model Swap Watch: a ped's script object, physical object and inventory ID, read only
 uint64_t gameBase();                                   // 0 off build 1.0.2.1
-struct InvLink { uint64_t entry = 0, own = 0, story = 0; uint32_t handle = 0; };  // a model using the story character's inventory
+struct InvLink { uint64_t entry = 0, own = 0, story = 0; uint32_t handle = 0; uint64_t storyScript = 0, modelScript = 0; bool back = false; };  // a model using the story character's inventory
 bool linkInventory(uint64_t modelA, uint64_t modelB, uint64_t storyA, uint64_t storyB, InvLink* out);  // Model Changer
 bool unlinkInventory(const InvLink& link);  // before the model is deleted
 uint64_t handleEntry(uint32_t handle);       // Model Swap Watch: a handle's entry in the game's table (0: unknown)

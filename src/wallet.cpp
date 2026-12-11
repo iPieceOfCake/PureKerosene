@@ -539,11 +539,21 @@ bool linkInventory(uint64_t ma, uint64_t mb, uint64_t oa, uint64_t ob, InvLink* 
     if (!peek(entry + 0x18, &now, 8) || now != m.phys) { util::log("inventory link: the model's entry doesn't hold its own object"); return false; }
     if (!guardedSwap(entry + 0x18, m.phys, o.phys)) { util::log("inventory link: the write didn't hold"); return false; }
     out->entry = entry, out->own = m.phys, out->story = o.phys, out->handle = m.handle;
+    // The other half (Menyoo's swap, compared field by field 2026-12-11): the owner's +0x130 points back at the script
+    // object of the ped that uses it (Lucia's owner: Lucia's; after Menyoo's swap, Jason's owner: the model's). Without it
+    // the game treats the model's guns as an NPC's: unlimited ammo, the wheel shows "+" instead of the reserve.
+    out->storyScript = o.script, out->modelScript = m.script;
+    uint64_t back = 0;
+    if (peek(o.phys + 0x130, &back, 8) && back == o.script && writable(o.phys + 0x130, 8) && guardedSwap(o.phys + 0x130, o.script, m.script))
+        out->back = true;
+    else
+        util::log("inventory link: the owner's back-pointer (+130 = %llX) isn't the story character's script object %llX: left alone",
+                  (unsigned long long)back, (unsigned long long)o.script);
     PedLink after;
     pedLink(ma, mb, &after);
     util::log("inventory link: model handle %08X entry %llX now uses the story character's inventory owner %llX (was its own %llX); "
-              "inventory %08X -> %08X", m.handle, (unsigned long long)entry, (unsigned long long)o.phys, (unsigned long long)m.phys,
-              (unsigned)m.invId, (unsigned)after.invId);
+              "inventory %08X -> %08X; owner's back-pointer %s", m.handle, (unsigned long long)entry, (unsigned long long)o.phys, (unsigned long long)m.phys,
+              (unsigned)m.invId, (unsigned)after.invId, out->back ? "now the model" : "unchanged");
     return true;
 }
 // What the model's entry points at now: 0 can't be read, else the object (compare with own / story).
@@ -564,6 +574,13 @@ bool readBytes(uint64_t addr, void* out, size_t n) { return addr && peek(addr, o
 bool unlinkInventory(const InvLink& l) {
     if (!l.entry) return true;
     if (g_faulted || !entryCodeOk()) return false;
+    if (l.back) {  // the owner's back-pointer first: the story character's own script object again
+        uint64_t b = 0;
+        if (peek(l.story + 0x130, &b, 8) && b == l.modelScript && writable(l.story + 0x130, 8) && guardedSwap(l.story + 0x130, l.modelScript, l.storyScript))
+            util::log("inventory link: the owner's back-pointer is the story character's again");
+        else
+            util::log("inventory link: the owner's back-pointer holds %llX, not the model's script object: left alone", (unsigned long long)b);
+    }
     uint64_t entry = 0;
     if (!guardedEntry(l.handle, &entry) || entry != l.entry || !writable(entry + 0x18, 8)) {
         util::log("inventory link: the model's handle entry moved or is gone: nothing put back");
