@@ -815,6 +815,7 @@ int buildMenu() {
     weaponsL.push_back("Unarmed");
 
     ui::get(id).rebuild = [presets, weaponsL, health](ui::Menu& m) {
+        m.info("Orders", "Hold Position or Follow Me.", [] { return i18n::tr(g_hold ? "Holding position" : "Following you"); });
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
             .list("Weapons", &g_weapon, weaponsL, "The game's weapon loadout each new guard carries.")
             .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
@@ -893,8 +894,7 @@ int buildMenu() {
             .toggle("Defend You", &g_defend, "The whole squad splits up and shoots anyone shooting you or a guard, from beside you. They don't run off.")
             .toggle("Back Up Your Shots", &g_assist, "Whoever you shoot at joins that same fight.")
             .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
-            .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
-            .info("Orders", "Hold Position or Follow Me.", [] { return i18n::tr(g_hold ? "Holding position" : "Following you"); });
+            .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.");
         int n = 0;
         for (const Guard& g : g_guards) {
             if (!ent::exists(g.ped)) continue;

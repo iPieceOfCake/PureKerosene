@@ -219,6 +219,7 @@ bool isOpen();
 void pauseFrame(double now, float dt);  // pause thread only: input, navigation and drawing while the game's scripts are stalled
 void drainDeferred();                   // UI fiber: run what the pause thread queued
 void refresh();  // re-run the current menu's rebuild()
+void setListOptions(int menu, int* var, const std::vector<std::string>& opts);  // a List row's options, changed while the menu runs
 void openSearch();  // Home > Search Options...: type a word, every option with it in its name is listed
 int currentMenu();
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);

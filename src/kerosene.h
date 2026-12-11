@@ -393,7 +393,7 @@ inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
 namespace settingsm { int buildMenu(); void load(); void save(); }
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
-namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
+namespace anims     { int buildMenu(); int menuId(); void targetSelectedPed(); }  // scenario animations (animations.cpp)
 namespace weapons  {
 int buildMenu();
 void tick(double now);

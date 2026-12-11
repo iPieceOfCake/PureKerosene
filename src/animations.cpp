@@ -19,12 +19,13 @@ const int kCount = int(sizeof(kAnims) / sizeof(kAnims[0]));
 const int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
 
 int g_groupMenu = -1, g_group = 0, g_searchMenu = -1;
-int g_target = 0;   // 0 you, 1 nearest ped, 2 everyone nearby
+int g_target = 0;   // 0 you, 1 nearest ped, 2 everyone nearby, 3 the ped selected in NPC Inspector
+int g_menu = -1;
 int g_method = 0;   // 0 in place, 1 at your position
 bool g_enter = true;
 uint32_t g_last = 0;
 std::string g_lastName;
-const std::vector<std::string> kTargets = {"You", "Nearest Ped", "Everyone Nearby"};
+const std::vector<std::string> kTargets = {"You", "Nearest Ped", "Everyone Nearby", "Selected Ped"};
 const std::vector<std::string> kMethods = {"In Place", "At Your Position"};
 
 void playOn(const Ped& p, uint32_t h) {
@@ -42,7 +43,11 @@ std::vector<Ped> targets() {
     std::vector<Ped> out;
     Ped me = game::me();
     if (g_target == 0) out.push_back(me);
-    else {
+    else if (g_target == 3) {
+        const Ped p = npc::selected();
+        if (game::exists(p)) out.push_back(p);
+        else util::notify("Select a ped in NPC Inspector first");
+    } else {
         std::vector<Ped> around = game::nearbyPeds(25.f, 32);
         for (const Ped& p : around) {
             if (p == me || !PED::IS_PED_HUMAN(p)) continue;
@@ -63,6 +68,7 @@ void play(uint32_t h, const std::string& name) {
 void stop() {
     Ped me = game::me();
     if (g_target == 0) TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
+    else if (g_target == 3) { const Ped p = npc::selected(); if (game::exists(p)) TASK::CLEAR_PED_TASKS(p, TRUE, FALSE); }
     else
         for (const Ped& p : game::nearbyPeds(25.f, 32))
             if (p != me) TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
@@ -94,12 +100,13 @@ void search(int menuId) {
 
 int buildMenu() {
     int id = ui::create("Animations", "animations");
+    g_menu = id;
     g_groupMenu = ui::create("Animations", "anim_group");
     g_searchMenu = ui::create("Search Animations", "anim_search");
 
     ui::get(id).rebuild = [](ui::Menu& m) {
         m.action("Stop Animation", "End the current animation (on whoever \"Play On\" points at).", [] { stop(); });
-        m.list("Play On", &g_target, kTargets, "Who plays the animation you pick.");
+        m.list("Play On", &g_target, kTargets, "Who plays the animation you pick. Selected Ped: the ped selected in NPC Inspector.");
         m.list("Method", &g_method, kMethods, "In place plays where they stand; At Your Position anchors the scenario there.");
         m.toggle("Enter Animation", &g_enter, "Play the scenario's intro (sitting down, lighting up...) instead of snapping into it.");
         m.action("Replay Last", "Play the last animation again.", [] {
@@ -141,5 +148,8 @@ int buildMenu() {
     };
     return id;
 }
+
+int menuId() { return g_menu; }
+void targetSelectedPed() { g_target = 3; }
 
 }  // namespace anims

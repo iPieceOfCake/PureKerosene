@@ -19,6 +19,9 @@ double g_nextScan = 0;
 int g_weaponSet = 0;
 int g_scenario = 0;
 int g_menuId = -1;
+int g_selIdx = 0;                 // Selected Ped's position in the scan (the < 1 / N > row)
+bool g_freezeShown = false;       // Freeze's switch: whether the selected ped is one Kerosene froze
+std::vector<Ped> g_frozenPeds;
 std::vector<std::pair<std::string, uint32_t>> g_scenarios;  // Kerosene\scenarios.txt
 
 int selIndex() {
@@ -48,7 +51,7 @@ namespace {
 bool needSel() {
     if (game::exists(g_sel)) return true;
     g_sel = Ped{};
-    util::notify("Select a ped first (Next Ped, or aim at one and use Select Aimed Ped)");
+    util::notify("Select a ped first (Selected Ped, or aim at one and use Select Aimed Ped)");
     return false;
 }
 
@@ -132,23 +135,51 @@ int buildMenu() {
     if (scen.empty()) scen.push_back("(none: see scenarios.txt)");
 
     ui::get(id)
-        .toggle("Scan Nearby Peds", &g_scan, "Keep a list of the peds around you, refreshed every second, to cycle through.")
+        .info("Selected", "The ped your commands go to.", [] { return selName(); })
+        .toggle("Scan Nearby Peds", &g_scan, "Keep a list of the peds around you, refreshed every second, to cycle through. Off: the "
+                "inspector stops, and the selection (and its marker) is let go.", [] {
+            if (g_scan) return;
+            g_list.clear();
+            g_sel = Ped{};
+        })
         .integer("Scan Radius", &g_radius, 5, 150, 5, "%d m", "How far the scan looks.")
-        .action("Next Ped", "Select the next ped in the scan (nearest first).", [] { select(+1); })
-        .val([] { int i = selIndex(); return g_list.empty() ? std::string("0 found") : util::fmt("%d / %zu", i + 1, g_list.size()); })
-        .action("Previous Ped", "Select the previous ped in the scan.", [] { select(-1); })
+        .list("Selected Ped", &g_selIdx, {"0 found"}, "Left / Right steps through the peds the scan found, nearest first.", [] {
+            if (g_list.empty()) return;
+            g_selIdx = std::max(0, std::min(g_selIdx, int(g_list.size()) - 1));
+            g_sel = g_list[size_t(g_selIdx)];
+        })
+        .toggle("3D Selection Marker", &g_marker, "Floating marker above the selected ped, with its name and distance.")
+        .toggle("Lock Tasks", &g_lockTasks, "Stop ambient reactions from cancelling the commands below.")
+        .list("Give Weapons", &g_weaponSet, sets, "Pick one of the game's weapon sets with Left / Right, then Enter (A) gives it to the "
+              "selected ped (replaces what it carries).")
+        .onEnter([] {
+            if (!needSel()) return;
+            game::giveWeaponSet(g_sel, g_weaponSet);
+            util::notify("Gave the %s set", game::kWeaponSetNames[g_weaponSet]);
+        })
+        .list("Play Scenario", &g_scenario, scen,
+              "Pick a scenario with Left / Right, then Enter (A) starts it on the selected ped. Scenarios come from "
+              "PureKerosene\\scenarios.txt: capture real ones with the ViceHook console (trace TASK_START_SCENARIO*) and add them there.")
+        .onEnter([] {
+            if (!needSel()) return;
+            if (g_scenarios.empty()) return util::notify("No scenarios in PureKerosene\\scenarios.txt yet");
+            hold(g_sel);
+            TASK::TASK_START_SCENARIO_IN_PLACE_HASH(g_sel, g_scenarios[size_t(g_scenario)].second, 0, TRUE, 0, -1.0f, FALSE);
+        })
+        .exp()
         .action("Select Aimed Ped", "Select the ped you aimed at: aim at them, open the menu and press this (within 20 s).", [] {
             Entity e = game::recentAimedPed(20.0);
             if (!game::isPed(e) || PED::IS_PED_A_PLAYER(e)) return util::notify("Aim at a ped first");
             g_sel = e;
             util::notify("Selected %s", selName().c_str());
         })
-        .toggle("3D Selection Marker", &g_marker, "Floating marker above the selected ped, with its name and distance.")
-        .info("Selected", "The ped your commands go to.", [] { return selName(); })
-        .toggle("Lock Tasks", &g_lockTasks, "Stop ambient reactions from cancelling the commands below.")
         // ---- control ----
-        .action("Freeze", "Pin the selected ped in place.", [] { if (needSel()) ENTITY::FREEZE_ENTITY_POSITION(g_sel, TRUE); })
-        .action("Unfreeze", "Release a frozen ped.", [] { if (needSel()) ENTITY::FREEZE_ENTITY_POSITION(g_sel, FALSE); })
+        .toggle("Freeze", &g_freezeShown, "Pins the selected ped in place. Off releases it.", [] {
+            if (!needSel()) { g_freezeShown = false; return; }
+            ENTITY::FREEZE_ENTITY_POSITION(g_sel, g_freezeShown ? TRUE : FALSE);
+            g_frozenPeds.erase(std::remove(g_frozenPeds.begin(), g_frozenPeds.end(), g_sel), g_frozenPeds.end());
+            if (g_freezeShown) g_frozenPeds.push_back(g_sel);
+        })
         .action("Clone", "Create a copy of the selected ped next to it (same model).", [] {
             if (!needSel()) return;
             uint64_t key = game::modelOf(g_sel);
@@ -180,13 +211,6 @@ int buildMenu() {
             if (!needSel()) return;
             bookmarks::rememberSpot();
             game::teleport(game::mover(), game::offset(g_sel, 0.f, -2.0f, 0.f));
-        })
-        // ---- weapons ----
-        .list("Weapon Set", &g_weaponSet, sets, "Which of the game's weapon sets to hand over.")
-        .action("Give Weapons", "Give the selected ped the weapon set above (replaces what it carries).", [] {
-            if (!needSel()) return;
-            game::giveWeaponSet(g_sel, g_weaponSet);
-            util::notify("Gave the %s set", game::kWeaponSetNames[g_weaponSet]);
         })
         // ---- behaviour ----
         .action("Flee From You", "The selected ped runs away from you.", [] {
@@ -229,18 +253,8 @@ int buildMenu() {
             PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_sel, FALSE);
             TASK::CLEAR_PED_TASKS(g_sel, FALSE, FALSE);
         }).exp()
-        .list("Scenario", &g_scenario, scen,
-              "Scenarios from PureKerosene\\scenarios.txt. Their GTA VI names aren't public yet: capture real ones with the "
-              "ViceHook console (trace TASK_START_SCENARIO*) and add them there.")
-        .action("Play Scenario", "Start the scenario above on the selected ped.", [] {
-            if (!needSel()) return;
-            if (g_scenarios.empty()) return util::notify("No scenarios in PureKerosene\\scenarios.txt yet");
-            hold(g_sel);
-            TASK::TASK_START_SCENARIO_IN_PLACE_HASH(g_sel, g_scenarios[size_t(g_scenario)].second, 0, TRUE, 0, -1.0f, FALSE);
-        }).exp()
-        .action("Play Animation",
-                "Not possible yet: GTA VI 1.0.2.1 has no animation task native (no TASK_PLAY_ANIM among the 6,829 known). "
-                "Use the behaviour commands and scenarios above.", {}).na()
+        .link("Play Animation", anims::menuId(), "Every scenario animation in the game, played on the selected ped: the Animations "
+              "page opens with Play On set to Selected Ped.", [] { anims::targetSelectedPed(); })
         // ---- appearance ----
         .action("Next Outfit", "Swap the selected ped for the same character in its next outfit variant (_00 -> _01).",
                 [] { swapAppearance(+1); })
@@ -255,6 +269,17 @@ int buildMenu() {
 
 void tick(double now) {
     if (g_sel.valid() && !game::exists(g_sel)) g_sel = Ped{};
+    g_frozenPeds.erase(std::remove_if(g_frozenPeds.begin(), g_frozenPeds.end(), [](const Ped& p) { return !game::exists(p); }), g_frozenPeds.end());
+    g_freezeShown = g_sel.valid() && std::find(g_frozenPeds.begin(), g_frozenPeds.end(), g_sel) != g_frozenPeds.end();
+    {
+        const int i = selIndex();
+        g_selIdx = std::max(0, i);
+        std::vector<std::string> opts;
+        if (g_list.empty()) opts.push_back(g_scan ? "0 found" : "scan off");
+        else if (i < 0) opts.assign(g_list.size(), util::fmt("- / %zu", g_list.size()));
+        else for (size_t k = 0; k < g_list.size(); ++k) opts.push_back(util::fmt("%zu / %zu", k + 1, g_list.size()));
+        ui::setListOptions(g_menuId, &g_selIdx, opts);
+    }
     if (g_scan && now >= g_nextScan) {
         g_nextScan = now + 1.0;
         rescan();

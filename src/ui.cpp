@@ -2201,6 +2201,13 @@ void drainDeferred() {
     for (auto& f : run) f();
 }
 
+void setListOptions(int menu, int* var, const std::vector<std::string>& opts) {
+    std::lock_guard<std::recursive_mutex> lk(g_uiMx);
+    if (menu < 0 || menu >= int(g_menus.size())) return;
+    for (Item& it : g_menus[size_t(menu)].items)
+        if (it.type == Type::List && it.i == var && it.opts != opts) it.opts = opts;
+}
+
 void openSearch() { openSearchNow(); }
 
 }  // namespace ui

@@ -265,7 +265,10 @@ int buildMenu() {
     g_spotMenu = ui::create("Freecam Location", "freecam_location");
     int id = ui::create("Creator & Freecam", "creator_freecam");
     ui::get(id).rebuild = [](ui::Menu& m) {
-    m.toggle("Ghost Observer Mode", &g_ghost,
+    m.info("Camera Mode", "Script camera (detached) or no-clip fallback.", [] {
+            return std::string(g_mode == OFF ? "OFF" : g_mode == SCRIPTCAM ? (g_verified ? "Script Camera" : "Checking...") : "No-Clip");
+        })
+        .toggle("Ghost Observer Mode", &g_ghost,
                 "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Menu Settings > Hotkeys (F9 unless changed).",
                 [] { bool want = g_ghost; g_ghost = !want; ghost(want); })
         .toggle("Detached Freecam", &g_wantOn,
@@ -282,9 +285,6 @@ int buildMenu() {
             game::teleport(game::me(), p);
             if (was) g_start = p;  // no-clip returns you to the start on exit: make that here
             util::notify("Moved to the camera");
-        })
-        .info("Camera Mode", "Script camera (detached) or no-clip fallback.", [] {
-            return g_mode == OFF ? std::string("off") : g_mode == SCRIPTCAM ? (g_verified ? "script camera" : "checking...") : "no-clip";
         })
         .action("Save Freecam Location...", "Name it, and the camera's spot and where it looks are saved to freecam_locations.txt, "
                 "listed below. The freecam must be on.", [] {
