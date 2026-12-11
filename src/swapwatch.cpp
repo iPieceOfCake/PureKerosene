@@ -171,6 +171,14 @@ void dumpObjects() {
               story == jason ? "Jason" : "Lucia", (unsigned long long)j.phys);
     hexDump("entry", wallet::handleEntry(l.handle), 0x40);
     hexDump("script", l.script, 0x300);
+    uint64_t p138 = 0;  // Menyoo's model has a pointer here (2026-12-11); Jason as the player has 0: what is it?
+    if (wallet::readBytes(l.script + 0x138, &p138, 8) && p138) {
+        util::log("swap watch: script+138 points at %llX", (unsigned long long)p138);
+        hexDump("s138", p138, 0x200);
+        uint64_t vt = 0;
+        const uint64_t base = wallet::gameBase();
+        if (wallet::readBytes(p138, &vt, 8) && base && vt > base) util::log("swap watch: script+138 object's vtable game+%llX", (unsigned long long)(vt - base));
+    }
     if (j.ok && j.phys) hexDump("owner", j.phys, 0x530);
 }
 
