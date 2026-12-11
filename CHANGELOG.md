@@ -1,9 +1,84 @@
-# Kerosene changelog
+# PureKerosene changelog
 
-Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
+PureKerosene is a fork of [Kerosene](https://github.com/ACDevkit/Kerosene) 0.10.1 (branch `dx12-menu`; `main` follows
+Kerosene). Its own entries come first; Kerosene's history follows from 0.10.0 down. Kerosene was called Vice VI up to
+0.4.2-alpha; entries before 0.5.0 use the old names.
 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
+
+## 0.10.1-alpha-PK (2026-12-11)
+
+**The first PureKerosene release line:** Kerosene 0.10.1 with the menu reworked. Search from anywhere, the menu drawn
+inside the game's DX12 frame, friendly names for every ped, the story characters by name with saved looks for Jason
+and Lucia, Model Changer on Home, Time and Weather pages of their own, Cash & Bank through the game's own payments, and
+our own ViceHook build. Tested on Vodka (the main runner from 2026-12-11) and larp.
+
+From Kerosene 0.10.1 (cfaa421, cherry-picked)
+- Vodka support (a key layer of its own: F4 / F3 / F2 / F11 / F12), Play as Nearest NPC and Copy Nearest NPC, Saved
+  NPCs, Saved Character Looks, Select Nearest Ped, Unlimited Focus and Refill Focus, No Key Needed, Unlock (No Key),
+  Refuel and Infinite Fuel, Criminal Profile (profile, score, Irredeemable, lock), Relationship (past the story's
+  range, with a lock), six wanted stars with Lock Wanted Level, and Reveal Map.
+
+Added
+- **Search:** every row of every page by name, from a search bar on Home (Up from the first row, Enter to type) or
+  the Search key (Home, Menu Settings > Hotkeys) from anywhere, with the menu closed or open, the pause screen
+  included. A result opens its page on that row.
+- **Render In DX12:** the menu drawn inside the game's DX12 frame (Dear ImGui, MinHook), with exact-size fonts and
+  measured text widths; Smooth Menu (EXP) runs the open menu on the render thread. Text & Font settings.
+- **Menu on the pause screen** (EXP), its own overlay; the game is never called from the pause thread.
+- **Key binds** on any action row (Delete), kept across restarts and page renames; Clear All Hotkeys; Mute Game Input
+  While Open; own notifications (size, colour, position, duration); Reload Plugins and Unload PureKerosene in
+  Maintenance.
+- **Friendly ped names:** every ped in `peds.txt` has a shown name (made from the model names by
+  `tools/gen_ped_names.py`, some renamed in game), used in the lists, NPC Inspector, ESP and the Wardrobe.
+- **Player & Protagonists:** the story characters by name, spawned (Ped Spawner) or become (Model Changer), named the
+  first time the game has them loaded (`story_characters.ini`) and renamed with Right. Spawned ones are deletable.
+- **Jason and Lucia** at the top of Ped Spawner > Player & Protagonists: Right on their row saves their whole look
+  (`saved_npcs.ini`, `story.<name>`), Enter spawns them in it any time. Jason's own model (0xFBF1DAE41545B75D) is
+  named Jason.
+- **Model Changer** on Home: Current Model, Search All Peds, Play as / Copy Nearest NPC, Restore Original Character,
+  the categories.
+- **Time** page (Hour, Minute, Freeze Clock, Morning / Noon / Sunset / Midnight, 12 / 24-hour clock, slow motion,
+  game speed) and **Weather** page (current weather, every weather type by season, Keep This Weather, rain, wind,
+  snow, Snow Day, lightning).
+- **Creator & Freecam:** Camera Mode first, saved freecam spots (move the freecam there, teleport, rename, overwrite,
+  delete).
+- **Cash & Bank** laid out like Menyoo's page: live Pocket Cash, BuckMe Checking, Total Net Cash and Family Savings;
+  add and remove by account through the game's own payments (cash sound, HUD, BuckMe notice), BuckMe adds held to the
+  save's own limit (read live), removals down to $0 and never below; Repair Overflowed Cash Caps.
+- Item spawner (Apple, Protein Bar, Protein Shake, Raine Water), Infinite Boost, Clean Character, Buffs & Full Restore.
+- Radar and Info Panel placed by X / Y.
+
+Changed
+- Home: Search, Player, Wardrobe, Model Changer, Peds, Time, Weather...; Locations and NPC Inspector moved off Home.
+- **Peds:** Current Model first, NPC Inspector inside Peds, Animations for other peds (selected, nearest, everyone
+  nearby), Scenario under Animations. Ped Spawner and Model Changer reordered, category counts removed.
+- **NPC Inspector:** Scan off by default (off clears the list), Selected Ped picker, Freeze as a toggle, Give Weapons
+  as one list, the 3D marker only while scanning, Play Animation moved to Peds > Animations.
+- **Wardrobe:** rows reordered, counts removed, Stay Undressed always listed, Dress Like Me / Dress Me Like This Ped.
+- **World:** Clear Area and World Behavior pages of their own. **Teleport & Bookmarks** (was Saved Locations):
+  Waypoint and Undo first. Locations: Fix Broken Location rows, Total first.
+- Settings consolidated (Themes & Menu Layout; Render, Recording & Experimental; Maintenance; Hotkeys with the pad
+  combo, Search key and Bind key). List selectors sized to fit; a 4-row footer.
+- Recording & Capture: Clean Recording Mode shown as ON / OFF; Hide From Capture removed.
+- The plugin is `PureKerosene.asi` with its data in `mods\PureKerosene\` (an old `Kerosene` folder is moved over);
+  the version shows as `0.10.1-alpha-PK`.
+- Hidden, kept in the code: Locations > Accuracy, the ped Clothing Note, Model Changer's Model Check.
+
+Fixed
+- The pad combo is hidden from the game while pressed (RB + d-pad also took cover or worked the blinker); L3 + R3
+  removed from the choices.
+- Clothing for peds, Character Looks, Body Shape, carry, First Person, Relationship and vehicle mods said "needs game
+  build 1.0.2.1" in the Zig build (they were compiled only by MSVC).
+- Opening Cash & Bank (or any page) on the pause screen froze the game.
+- Play as Nearest NPC always said "Nobody on foot" (string addresses were compared); it now says why it refused.
+- A saved look on a story model was taken off again right after it went on.
+
+ViceHook
+- `ViceHook.dll` built from `larp-support` a204bbb (the pad fix Kerosene 0.10.1 ships) with
+  `larp-mods/vicehook/purekerosene.patch`: no Insert reload key, a `reloadPlugins` export for Maintenance > Reload
+  Plugins, reloads logged instead of notified.
 
 ## 0.10.0-alpha (2026-12-08)
 

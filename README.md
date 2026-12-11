@@ -29,8 +29,7 @@ clothes fit and bounce); the **Wardrobe works on any ped** (NPCs, spawned peds, 
 game's whole catalog, unowned pieces included; **Character Looks**; **Simplified Chinese**; **No Ragdoll** holds
 against explosions; **310 animals** by class and habitat, with **controls to attack, jump, call and fly** as one;
 **Run Speed** goes up to 5x; Cash & Bank on its own page; the Police Stockade and Tempesta spawn with their bodies
-again. Kerosene's changes are in the [changelog](CHANGELOG.md); PureKerosene's are in the commit history of
-`dx12-menu`.
+again. Everything, PureKerosene's changes and Kerosene's, is in the [changelog](CHANGELOG.md).
 
 Branches: **`dx12-menu`** (default) is PureKerosene; **`main`** is upstream Kerosene, unchanged, for reference and
 merges.
