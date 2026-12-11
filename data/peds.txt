@@ -4,12 +4,8 @@
 # player_story000_00 is the protagonist model (its key 0x6B13B6B43F959856 is confirmed in game).
 # Animals/<Class>/<Habitat> lines (name= is the shown name) are written by tools/gen_animals.py --write
 # from tools/animal_models.txt; edit the tables there and rerun it instead of editing them here.
-Player & Protagonists|ag_beu_player01_m_00||name=BEU Player 1
-Player & Protagonists|ag_beu_player02_f_00||name=BEU Player 2
-Player & Protagonists|ag_beu_player03_m_00||name=BEU Player 3
-Player & Protagonists|ag_tss_player01_m_00||name=TSS Player 1
-Player & Protagonists|ag_tss_player02_f_00||name=TSS Player 2
-Player & Protagonists|player_story000_00||name=Protagonist
+Player & Protagonists|ag_tss_player02_f_00||name=Lucia with Armored Outfit
+Player & Protagonists|player_story000_00||name=Lucia
 Story Characters|cs_abe_gonzales||name=Abe Gonzales
 Story Characters|cs_abel||name=Abel
 Story Characters|cs_alex||name=Alex
@@ -788,6 +784,9 @@ Ambient Male|a_m_y_aa_touristglamrefined_mixed_mixed_mid_00||name=Tourist Glam R
 Ambient Male|a_m_y_aa_touristhipster_swim_mixed_mid_00||name=Tourist Hipster (Young Man, Swimwear)
 Ambient Male|a_m_y_aa_touristsexy_swim_athletic_mid_00||name=Tourist Sexy (Young Man, Swimwear)
 Ambient Male|a_m_y_kl_genpop_casual_mixed_mid_00||name=Local (Young Man, Casual)
+Ambient Male|ag_beu_player01_m_00||name=Masked Gamer
+Ambient Male|ag_beu_player03_m_00||name=Afro Military on Underwear
+Ambient Male|ag_tss_player01_m_00||name=Red Neck with Mustache
 Ambient Female|a_f_m_aa_corporate_formal_mixed_high_00||name=Corporate (Woman, Formal)
 Ambient Female|a_f_m_aa_nudist_nude_mixed_mid_00||name=Nudist (Woman, Nude)
 Ambient Female|a_f_m_aa_touristhigh_mixed_mixed_high_00||name=Tourist (Woman)
@@ -983,6 +982,7 @@ Ambient Female|a_f_y_aa_touristhipster_swim_mixed_mid_00||name=Tourist Hipster (
 Ambient Female|a_f_y_aa_touristsexy_swim_mixed_mid_00||name=Tourist Sexy (Young Woman, Swimwear)
 Ambient Female|a_f_y_aa_touriststreetglamrefined_mixed_mixed_mid_00||name=Tourist Street Glam Refined (Young Woman)
 Ambient Female|a_f_y_kl_genpop_casual_mixed_mid_00||name=Local (Young Woman, Casual)
+Ambient Female|ag_beu_player02_f_00||name=Shorty Hooker
 Service & Workers|s_f_m_prison_guard_00||name=Guard (Woman)
 Service & Workers|s_f_x_aa_airlineattendant_00||name=Airline Attendant (Woman)
 Service & Workers|s_f_x_aa_alderneyjoes_00||name=Alderney Joe's (Woman)
