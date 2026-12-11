@@ -104,6 +104,10 @@ void load() {
         const int vk = ui::keyFromName(bk);
         if (vk) s.bindKey = vk;
         else if (bk == "none") s.bindKey = 0;  // cleared (Clear All Hotkeys)
+        const std::string sk = util::lower(util::trim(ini.get("search_key", "home")));
+        const int svk = ui::keyFromName(sk);
+        if (svk) s.searchKey = svk;
+        else if (sk == "none") s.searchKey = 0;
     }
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
@@ -142,6 +146,7 @@ void save() {
     ini.seti("text_shadow", s.textShadow);
     ini.seti("pad_menu_combo", s.padCombo);
     ini.set("bind_key", s.bindKey ? ui::keyName(s.bindKey) : std::string("none"));
+    ini.set("search_key", s.searchKey ? ui::keyName(s.searchKey) : std::string("none"));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
@@ -354,11 +359,26 @@ int buildMenu() {
                 });
             })
             .val([] { return ui::capturingKey() ? std::string("Press a key...") : ui::settings.bindKey ? ui::keyName(ui::settings.bindKey) : std::string("None"); });
+        m.action("Search Key", "Opens Search from anywhere in the menu, and opens the menu straight into Search when it's closed. "
+                 "Press this, then the key.", [] {
+                ui::captureKey([](int vk) {
+                    if (!vk) return ui::refresh();
+                    std::string who;
+                    if (ui::reservedKey(vk, &who)) { util::notify("%s is %s: pick another key", ui::keyName(vk).c_str(), who.c_str()); return ui::refresh(); }
+                    if (vk == ui::settings.bindKey) { util::notify("%s is the Assign Key To Option key: pick another", ui::keyName(vk).c_str()); return ui::refresh(); }
+                    ui::settings.searchKey = vk;
+                    save();
+                    util::notify("Search Key: %s", ui::keyName(vk).c_str());
+                    ui::refresh();
+                });
+            })
+            .val([] { return ui::capturingKey() ? std::string("Press a key...") : ui::settings.searchKey ? ui::keyName(ui::settings.searchKey) : std::string("None"); });
         m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
                  "F5 / F8 / F4 / F11 / F12 under larp, and F4 / F3 / F2 / F11 / F12 under Vodka.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 ui::settings.padCombo = 0;
                 ui::settings.bindKey = VK_DELETE;
+                ui::settings.searchKey = VK_HOME;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
@@ -369,6 +389,7 @@ int buildMenu() {
                     "Pick a key again to assign one.", [] {
                 for (int i = 1; i < int(ui::Hotkey::Count); ++i) ui::settings.keys[i] = -1;
                 ui::settings.bindKey = 0;
+                ui::settings.searchKey = 0;
                 save();
                 util::notify("All hotkeys cleared (the menu key stays)");
                 ui::refresh();

@@ -109,10 +109,19 @@ void load() {
 }
 
 int buildMenu() {
-    g_listMenu = ui::create("Saved Locations", "saved_locations");
+    g_listMenu = ui::create("Teleport & Bookmarks", "saved_locations");
     g_markMenu = ui::create("Bookmark", "bookmark");
 
     ui::get(g_listMenu).rebuild = [](ui::Menu& m) {
+        m.action("Teleport to Waypoint", "Puts you on the ground at the waypoint (or on the water) once it has loaded.", [] { waypoint(); })
+            .action("Undo Last Teleport", "Go back to where you were before your last teleport (waypoint, bookmark, coordinates, "
+                    "Go to Ped, Move Player to Camera, teleport gun). Press again to keep going back, up to 10 jumps.",
+                    [] { undoTeleport(); })
+            .val([] {
+                if (g_undo.empty()) return std::string("none");
+                const float d = game::dist(game::coords(game::mover()), g_undo.back().pos);
+                return d < 1000.f ? util::fmt("%.0f m back", d) : util::fmt("%.1f km back", d / 1000.f);
+            });
         m.link("Locations", locations::menuId(), "1,400+ named places in Leonida: search, nearest, by region or category.");
         m.action("Save Current Location...", "Name it, and it's saved to bookmarks.txt (vehicle position when driving).", [] {
              ui::textInput("Name this location:", util::fmt("Spot %zu", g_marks.size() + 1), [](const std::string& s) {
@@ -132,15 +141,6 @@ int buildMenu() {
                     util::notify("Saved \"%s\"", g_marks.back().name.c_str());
                     ui::refresh();
                 });
-            })
-            .action("Teleport to Waypoint", "Puts you on the ground at the waypoint (or on the water) once it has loaded.", [] { waypoint(); })
-            .action("Undo Last Teleport", "Go back to where you were before your last teleport (waypoint, bookmark, coordinates, "
-                    "Go to Ped, Move Player to Camera, teleport gun). Press again to keep going back, up to 10 jumps.",
-                    [] { undoTeleport(); })
-            .val([] {
-                if (g_undo.empty()) return std::string("none");
-                const float d = game::dist(game::coords(game::mover()), g_undo.back().pos);
-                return d < 1000.f ? util::fmt("%.0f m back", d) : util::fmt("%.1f km back", d / 1000.f);
             })
             .action("Go to Coordinates...", "Type X Y Z for that exact spot, or just X Y to land on the ground there (spaces or commas).", [] {
                 ui::textInput("Coordinates X Y Z (or X Y):", "", [](const std::string& s) {

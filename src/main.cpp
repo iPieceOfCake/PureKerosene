@@ -30,7 +30,7 @@ void buildMenus() {
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
 
-    ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
+    ui::get(creator).link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your named X, Y, Z bookmarks.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")

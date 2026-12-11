@@ -283,23 +283,27 @@ void reset() {
 }
 
 int buildWorld() {
-    int id = ui::create("World", "world");
-    ui::get(id)
+    // Submenus first (ui::create can move the menus).
+    const int clearM = ui::create("Clear Area", "clear_area");
+    ui::get(clearM)
         .list("Clear Radius", &g_clearR, names(kClearNames), "How far around you Clear Area and Keep Area Clear reach.")
         .list("Clear What", &g_clearWhat, names(kClearWhatNames),
               "Everything: peds, vehicles, and (with Experimental Options on) the game's own area clear for fires, "
               "projectiles and debris. Peds: people only. Vehicles: vehicles and the people in them.")
         .action("Clear Area",
-                "Removes the peds and vehicles around you, also the ones you spawned with Kerosene. Keeps you, your "
+                "Removes the peds and vehicles around you, also the ones you spawned with " PUREKEROSENE_NAME ". Keeps you, your "
                 "bodyguards, anyone riding with you and your current and last vehicle. The notification says how many "
-                "went. New ones keep arriving: set the densities to None to keep it empty.",
+                "went. New ones keep arriving: set the densities to None (World Behavior) to keep it empty.",
                 [] { clearNow(); })
         .toggle("Spare Story Missions", &g_spareMission,
                 "Leaves a story mission's own characters and vehicles alone, so Clear Area can't break a mission. If "
                 "Clear Area keeps everything, switch this off (and tell us: ViceHook.log has a 'world: clear' line).")
         .exp()
         .toggle("Keep Area Clear", &g_keepClear,
-                "Clears the area again every 1.5 s while you move (same radius and keeps as Clear Area), silently.")
+                "Clears the area again every 1.5 s while you move (same radius and keeps as Clear Area), silently.");
+
+    const int behaviorM = ui::create("World Behavior", "world_behavior");
+    ui::get(behaviorM)
         .toggle("Freeze Traffic & Peds", &g_freeze,
                 "Freezes every ped and vehicle around you (rescanned every second, 80 m). Switching it off unfreezes them all. "
                 "Not your bodyguards or anyone in your vehicle.",
@@ -308,6 +312,12 @@ int buildWorld() {
                 "Arms the peds around you and sets them on each other (not your bodyguards). Off: they calm down (tasks cleared).",
                 [] { if (!g_riot) stopRiot(); })
         .toggle("Riot Includes You", &g_riotPlayer, "Rioters may target you too.")
+        .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you (held every frame).")
+        .exp()
+        .toggle("No Random Police", &g_noCops,
+                "No ambient police are created (patrols). Police sent after a wanted level still come.",
+                [] { PED::SET_CREATE_RANDOM_COPS(g_noCops ? FALSE : TRUE); })
+        .exp()
         .list("Traffic Density", &g_traffic, names(kDensityNames),
               "How many new cars the game creates (moving and parked), held every frame. Cars already there stay: use "
               "Clear Area. Above Normal the game may cap it.")
@@ -316,15 +326,14 @@ int buildWorld() {
               "How many new people the game creates (walking, ambient and scenario), held every frame. People already "
               "there stay: use Clear Area. Above Normal the game may cap it.")
         .exp()
-        .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you (held every frame).")
-        .exp()
-        .toggle("No Random Police", &g_noCops,
-                "No ambient police are created (patrols). Police sent after a wanted level still come.",
-                [] { PED::SET_CREATE_RANDOM_COPS(g_noCops ? FALSE : TRUE); })
-        .exp()
         .list("Gravity", &g_gravity, names(kGravity), "World gravity level. Turn Everything Off sets it back to Normal.",
               [] { MISC::SET_GRAVITY_LEVEL(g_gravity); })
-        .exp()
+        .exp();
+
+    int id = ui::create("World", "world");
+    ui::get(id)
+        .link("Clear Area", clearM, "Remove the peds and vehicles around you, once or all the time: radius, what goes, and story missions spared.")
+        .link("World Behavior", behaviorM, "Freeze traffic and peds, riot mode, peds fleeing, no random police, traffic and pedestrian density, gravity.")
         .action("Reveal Map",
                 "Clears the fog from the whole pause map, in a few seconds. Press it twice: this can't be undone. It's saved with "
                 "your game, and the game can only bring the fog back for the entire map at once, places you explored yourself "

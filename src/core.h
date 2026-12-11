@@ -272,6 +272,7 @@ struct Settings {
     int textScale = 100;     // % of every text size
     bool showExp = true;     // the EXP badges on experimental rows
     bool textShadow = false; // a soft shadow under all menu text
+    int searchKey = 0x24;       // VK_HOME: opens Search (the menu too when it is closed); 0: none
     int bindKey = 0x2E;         // VK_DELETE: on a highlighted action row it starts "bind a key to this"
 };
 extern Settings settings;

@@ -452,6 +452,16 @@ void bindsLoad() {
                 if (row == c[0]) to = kTime + c[1];
             if (to != id) { id = to; moved = true; }
         }
+        // Pages and rows renamed or moved in 0.10.1-PK clean-up batch 2.
+        static const char* const kMoved[][2] = {
+            {"World|Clear Area", "Clear Area|Clear Area"},
+            {"Locations|Fix Last Location", "Locations|Fix Broken Location"},
+            {"Locations|Clear Fix for Last Location", "Locations|Clear Fix Broken Location"},
+        };
+        for (const auto& mv : kMoved)
+            if (id == mv[0]) { id = mv[1]; moved = true; }
+        static const std::string kSaved = "Saved Locations|";
+        if (id.compare(0, kSaved.size(), kSaved) == 0) { id = "Teleport & Bookmarks|" + id.substr(kSaved.size()); moved = true; }
         g_binds.emplace_back(id, vk);
     }
     if (moved) bindsSave();
@@ -1390,6 +1400,7 @@ void navigate() {
             if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
+        if (settings.searchKey > 0 && g_pressedNow[settings.searchKey] && !g_capturing) { runFn([] { openSearch(); }); return; }
         if (settings.bindKey > 0 && g_pressedNow[settings.bindKey] && !g_capturing) {
             Item& cur = items[size_t(f.sel)];
             if (cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
@@ -1717,12 +1728,13 @@ void drawMenu() {
         bool adj = cur && cur->adjustable();
         const bool alternate = cur && bool(cur->onRight);  // a row with a second action on Right (Menu::right)
         bool page = !adj && !alternate && n > th::MaxVisible;
-        // the hints use the rows' text size, so they go three rows of two
-        const float fh = std::max(th::FooterRowH, th::TextRow * textScale() * 1.45f), fH = fh * 3.f + PY(4);
+        // the hints use the rows' text size, so they go three rows of two and Close on its own
+        const float fh = std::max(th::FooterRowH, th::TextRow * textScale() * 1.45f), fH = fh * 4.f + PY(4);
         rect(x, y, w, fH, th::FooterBg);
         if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fH, g_alpha);
         hgrad(x, y + fH - PY(2), w, PY(2), acc, acc2);
-        const float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh, r3 = r2 + fh, h2 = w * 0.5f;
+        const float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh, r3 = r2 + fh, r4 = r3 + fh, h2 = w * 0.5f;
+        const std::string searchHint = settings.searchKey ? bindKeyName(settings.searchKey) + ": " + i18n::tr("Search") : i18n::tr("Search: none");
         // Bind Key: the keyboard key chosen in Menu Settings > Hotkeys > Assign Key To Option, lit on an action row (not on the
         // Hotkeys page). Shown with the pad too: the key is still pressed on the keyboard.
         const bool canBind = cur && cur->type == Type::Action && !cur->bindId.empty() && get(f.menu).title != "Hotkeys";
@@ -1734,7 +1746,8 @@ void drawMenu() {
             footerCell(i18n::tr("Backspace: Back").c_str(), x + h2, h2, r2, true);
             footerCell((settings.bindKey ? bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key") : i18n::tr("Bind Key: none")).c_str(),
                        x, h2, r3, canBind && settings.bindKey);
-            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + h2, h2, r3, true);
+            footerCell(searchHint.c_str(), x + h2, h2, r3, settings.searchKey != 0);
+            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x, w, r4, true);
         } else {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, h2, r1, true);
             footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
@@ -1743,7 +1756,8 @@ void drawMenu() {
             footerCell(i18n::tr("B: Back").c_str(), x + h2, h2, r2, true);
             footerCell((settings.bindKey ? bindKeyName(settings.bindKey) + ": " + i18n::tr("Bind Key") : i18n::tr("Bind Key: none")).c_str(),
                        x, h2, r3, canBind && settings.bindKey);
-            footerCell((padComboName() + ": " + i18n::tr("Close")).c_str(), x + h2, h2, r3, true);
+            footerCell(searchHint.c_str(), x + h2, h2, r3, settings.searchKey != 0);
+            footerCell((padComboName() + ": " + i18n::tr("Close")).c_str(), x, w, r4, true);
         }
         y += fH;
     } else {
@@ -1849,6 +1863,7 @@ void beginBind(Item& it) {
         for (int h = 0; h < int(Hotkey::Count); ++h)
             if (hotkey(Hotkey(h)) == vk) { util::notify("%s is the %s key: pick another", bindKeyName(vk).c_str(), hotkeyLabel(Hotkey(h))); return; }
         if (vk == settings.bindKey) { util::notify("%s is the Assign Key key: pick another", bindKeyName(vk).c_str()); return; }
+        if (vk == settings.searchKey) { util::notify("%s is the Search key: pick another", bindKeyName(vk).c_str()); return; }
         g_binds.erase(std::remove_if(g_binds.begin(), g_binds.end(), [&](const auto& b) { return b.first == id || b.second == vk; }), g_binds.end());
         g_binds.emplace_back(id, vk);
         bindsSave();
@@ -1864,7 +1879,7 @@ Item* findBound(const std::string& id) {
 }
 
 // Pages with a rebuild function have no rows until they're opened, so after a restart a bind to such a page (Teleport to
-// Waypoint lives on Saved Locations) found nothing. Builds every page that hasn't been built yet, except ones in the menu's
+// Waypoint lives on Teleport & Bookmarks) found nothing. Builds every page that hasn't been built yet, except ones in the menu's
 // navigation stack. Script thread only (fireBinds never runs on the pause thread).
 void buildUnbuiltPages() {
     int built = 0;
@@ -2101,6 +2116,7 @@ void tick(double now, float dt) {
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
+        else if (settings.searchKey > 0 && g_pressedNow[settings.searchKey] && !g_capturing) { open(); openSearch(); }  // closed: straight into Search
         else fireBinds();
         if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
         else g_blockLinger = false;

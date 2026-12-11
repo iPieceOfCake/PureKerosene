@@ -6,7 +6,7 @@
 //  - z 0 means "find the ground": teleport.cpp holds you low over the spot while its collision streams in, then puts
 //    you on the ground (or on the water: rivers, canals, bays, the sea). Buildings are landed on, interiors need a
 //    fixed spot.
-//  - Fix Last Location saves where you really are as that place's exact spot (locations_fixes.txt, with height),
+//  - Fix Broken Location saves where you really are as that place's exact spot (locations_fixes.txt, with height),
 //    and every fixed place also calibrates the rest: one fix shifts all positions, two or more far apart fit a
 //    shift + scale + rotation (least squares), so a handful of fixes corrects the whole map.
 //
@@ -85,7 +85,7 @@ void calibrate() {
 }
 
 void saveFixes() {
-    std::string out = "# Kerosene: exact spots you saved with Locations > Fix Last Location (id | x | y | z)\n";
+    std::string out = "# " PUREKEROSENE_NAME ": exact spots you saved with Locations > Fix Broken Location (id | x | y | z)\n";
     for (const Loc& l : g_locs)
         if (l.fixed) out += util::fmt("%s|%.2f|%.2f|%.2f\n", l.id.c_str(), l.fx, l.fy, l.fz);
     util::writeFile(fixesPath(), out);
@@ -115,7 +115,7 @@ std::string describe(const Loc& l) {
     s += "  |  " + i18n::name("category", l.cat, l.cat);
     if (l.fixed) s += "  |  Exact spot (checked in game).";
     else s += g_calPoints ? util::fmt("  |  Map position, calibrated from %d checked place%s.", g_calPoints, g_calPoints == 1 ? "" : "s")
-                          : std::string("  |  Approximate map position: if you land off, go to the right spot and use Fix Last Location.");
+                          : std::string("  |  Approximate map position: if you land off, go to the right spot and use Fix Broken Location.");
     if (hasFlag(l, "enterable")) s += " Has an interior (you land outside or on the roof until fixed).";
     if (hasFlag(l, "unconfirmed") || hasFlag(l, "may-not-exist")) s += " Not confirmed by the mappers.";
     if (hasFlag(l, "closed")) s += " Closed in game.";
@@ -335,6 +335,7 @@ int buildMenu() {
         }
     };
     ui::get(g_root).rebuild = [](ui::Menu& m) {
+        m.info("Total Locations on File", "Every place in locations.txt.", [] { return std::to_string(g_locs.size()); });
         m.link("Search All Locations", g_list, "Find any of them by name, street or area.", [] { g_kind = SEARCH; })
             .link("Nearest to You", g_list, "The 40 closest places, with distances.", [] { g_kind = NEAREST; })
             .link("Recent", g_list, "Where you've teleported this session.", [] { g_kind = RECENT; })
@@ -342,8 +343,7 @@ int buildMenu() {
             .link("By Category", g_catsMenu, "Hotels, food, shops, gas stations, transport, landmarks and more.")
             .link("Interiors", g_list, "Buildings with an interior. You land at the building (often the roof) until its spot is fixed.",
                   [] { g_kind = INTERIORS; })
-            .val([] { return std::to_string(countIf([](const Loc& l) { return l.flags.find("enterable") != std::string::npos; })); })
-            .action("Fix Last Location",
+            .action("Fix Broken Location",
                     "Landed off? Go to the right spot (on foot or in your vehicle), then press this: it becomes that place's exact "
                     "spot, height included, and recalibrates every other place. Saved to locations_fixes.txt.", [] {
                 if (g_last < 0) return util::notify("Teleport to a location first");
@@ -361,22 +361,22 @@ int buildMenu() {
                              g_calPoints, g_calPoints == 1 ? "" : "s");
             })
             .val([] { return g_last >= 0 ? displayName(g_locs[size_t(g_last)]) : std::string(); })
-            .action("Clear Fix for Last Location", "Back to its map position.", [] {
+            .action("Clear Fix Broken Location", "Back to its map position.", [] {
                 if (g_last < 0 || !g_locs[size_t(g_last)].fixed) return util::notify("The last location has no fix");
                 g_locs[size_t(g_last)].fixed = false;
                 saveFixes();
                 calibrate();
                 util::notify("Fix cleared");
             })
-            .info("Accuracy", "Places checked in game (exact) and the calibration's mean error on them. Positions come from the "
-                  "GTA VI Landmarks Data (CC BY 4.0) by gtadb.org and contributors.", [] {
-                return g_calPoints ? util::fmt("%d checked, ~%.0f m", g_calPoints, g_calError) : std::string("map positions");
-            })
+            // Accuracy (hidden 2026-12-10 at the user's request, kept for later: see the project's pk-queue.md, "Hidden"):
+            //   .info("Accuracy", "Places checked in game (exact) and the calibration's mean error on them. Positions come from the "
+            //         "GTA VI Landmarks Data (CC BY 4.0) by gtadb.org and contributors.", [] {
+            //       return g_calPoints ? util::fmt("%d checked, ~%.0f m", g_calPoints, g_calError) : std::string("map positions");
+            //   })
             .action("Reload Locations", "Re-read locations.txt and locations_fixes.txt.", [] {
                 load();
                 util::notify("%zu locations loaded", g_locs.size());
-            })
-            .info("Total", "Every place in locations.txt.", [] { return std::to_string(g_locs.size()); });
+            });
     };
     return g_root;
 }
