@@ -569,6 +569,14 @@ int buildMenu() {
         })
         .info("Current Model", "The model you're playing as.", [] { return pedName(game::me()); });
 
+    // Search All Peds and the categories (Ped Spawner and Model Changer); the Show Rejected / Model Check rows are
+    // modelRows, which each page puts where it wants them.
+    auto modelRows = [](ui::Menu& m) {
+        m.toggle("Show Rejected Models", &g_showRejected, "Also list names the game rejected (they can't be used).", [] { ui::refresh(); })
+            .info("Model Check", "Every name is checked against the running game in the background; rejected ones are hidden.",
+                  [] { return util::fmt("%d accepted / %d checked / %zu listed", models::accepted(models::PEDS), models::checked(models::PEDS),
+                                        models::list(models::PEDS).size()); });
+    };
     auto fillCategories = [](ui::Menu& m, bool spawn) {
         m.link("Search All Peds", g_searchMenu, spawn ? "Find a ped by name and spawn it." : "Find a ped model by name.", [spawn] {
              g_spawnHere = spawn;
@@ -589,8 +597,7 @@ int buildMenu() {
                         for (int i : cats[d].items) total += shown(all[size_t(i)]) ? 1 : 0;
                 m.link("Animals", g_animalMenu, util::fmt(i18n::tr(spawn ? "%d animals by class (mammals, birds, reptiles, fish...) and habitat (land, water, sky). Select one to spawn it."
                                                                          : "%d animals by class (mammals, birds, reptiles, fish...) and habitat (land, water, sky). Select one to become it.").c_str(), total),
-                       [spawn] { g_spawnHere = spawn; })
-                    .val([total] { return util::fmt("%d", total); });
+                       [spawn] { g_spawnHere = spawn; });
                 continue;
             }
             int ci = int(c);
@@ -598,18 +605,24 @@ int buildMenu() {
                  g_cat = ci;
                  g_spawnHere = spawn;
                  ui::get(g_catMenu).filter.clear();
-             })
-                .val([n] { return util::fmt("%d", n); });
+             });
         }
-        m.toggle("Show Rejected Models", &g_showRejected, "Also list names the game rejected (they can't be used).", [] { ui::refresh(); })
-            .info("Models Checked", "Every name is checked against the running game in the background; rejected ones are hidden.",
-                  [] { return util::fmt("%d accepted / %d checked / %zu listed", models::accepted(models::PEDS), models::checked(models::PEDS),
-                                        models::list(models::PEDS).size()); });
     };
 
-    ui::get(g_spawnMenu).rebuild = [fillCategories](ui::Menu& m) {
-        m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.")
-            .link("Clothing", wardrobe::pedClothingMenu(),
+    ui::get(g_spawnMenu).rebuild = [fillCategories, modelRows](ui::Menu& m) {
+        fillCategories(m, true);  // Search All Peds, then the categories
+        m.action("Spawn by Model Name",
+                    "Type an internal model name (e.g. a_c_shark), or a 64-bit key (0x...).", [] {
+                        ui::textInput("Model name or 0x key:", "", [](const std::string& typed) {
+                            std::string s = util::trim(typed);
+                            if (s.empty()) return;
+                            bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+                            spawnBeside(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);
+                        });
+                    });
+        // after Search All Peds
+        std::rotate(m.items.begin() + 1, m.items.end() - 1, m.items.end());
+        m.link("Clothing", wardrobe::pedClothingMenu(),
                   "Dress the ped you spawned last: any piece from the catalog, what it wears, Take Off Everything, Put Clothes Back, outfits.",
                   [] { pruneSpawned(); if (game::exists(g_last)) { npc::select(g_last); wardrobe::pedClothingFor(g_last, ""); } })
             .exp()
@@ -636,21 +649,14 @@ int buildMenu() {
             .val([] {
                 pruneSpawned();
                 return g_spawned.empty() ? std::string() : util::fmt("%d", int(g_spawned.size()));
-            })
-            .action("Spawn by Model Name...",
-                    "Type an internal model name (e.g. a_c_shark), or a 64-bit key (0x...).", [] {
-                        ui::textInput("Model name or 0x key:", "", [](const std::string& typed) {
-                            std::string s = util::trim(typed);
-                            if (s.empty()) return;
-                            bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
-                            spawnBeside(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);
-                        });
-                    });
-        fillCategories(m, true);
+            });
+        m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.");
+        modelRows(m);
     };
 
-    ui::get(changer).rebuild = [fillCategories](ui::Menu& m) {
+    ui::get(changer).rebuild = [fillCategories, modelRows](ui::Menu& m) {
         fillCategories(m, false);
+        modelRows(m);
     };
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::PEDS);

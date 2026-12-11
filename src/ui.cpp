@@ -457,6 +457,7 @@ void bindsLoad() {
             {"World|Clear Area", "Clear Area|Clear Area"},
             {"Locations|Fix Last Location", "Locations|Fix Broken Location"},
             {"Locations|Clear Fix for Last Location", "Locations|Clear Fix Broken Location"},
+            {"Ped Spawner|Spawn by Model Name...", "Ped Spawner|Spawn by Model Name"},
         };
         for (const auto& mv : kMoved)
             if (id == mv[0]) { id = mv[1]; moved = true; }

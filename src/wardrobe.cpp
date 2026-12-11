@@ -1731,8 +1731,7 @@ void addLiveCategories(ui::Menu& m, int group, const Body& body) {
         if (dup) continue;
         const int ci = c;
         m.link(i18n::name("category", kCats[c].name, kCats[c].name), g_liveCat, util::fmt(i18n::tr("%d items. Select one to put it on.").c_str(), n),
-               [ci] { g_liveCatIdx = ci; ui::get(g_liveCat).filter.clear(); })
-            .val([n] { return util::fmt("%d", n); });
+               [ci] { g_liveCatIdx = ci; ui::get(g_liveCat).filter.clear(); });
     }
 }
 
@@ -1757,15 +1756,13 @@ void liveRows(ui::Menu& m) {
             ui::refresh();
         });
     if (!can) m.info("Clothing", why, [] { return i18n::tr("unavailable"); }).na();
-    m.link("Wearing Now", g_liveWearing, i18n::tr("Every piece on this ped, its own clothes included. Select one to take it off."))
-        .val([] {
-            static double at = 0;
-            static Ped who;
-            static size_t n = 0;
-            const Ped q = liveTarget();
-            if (util::now() - at > 1.0 || q != who) at = util::now(), who = q, n = alive(q) ? piecesOn(q).size() : 0;  // read at most once a second
-            return util::fmt("%zu", n);
-        });
+    m.link("Wearing Now", g_liveWearing, i18n::tr("Every piece on this ped, its own clothes included. Select one to take it off."));
+    m.link("Character Looks", g_liveLooks, i18n::tr("The looks the game has for this ped's model, each a whole outfit, the ones it never picks at "
+           "random included (cs_mandy's look 1). Select one to put it on."))
+        .exp();
+    m.link("Clothing", g_liveClothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on.");
+    m.link("Hair & Body", g_liveBody, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
+    m.link("Outfits", g_liveOutfits, i18n::tr("Ten saved outfits of any model: wear one, and a ped of another model becomes that model in it. Save what this ped wears in any slot."));
     m.action(i18n::tr("Take Off Everything"), i18n::tr("Takes every piece of clothing and every accessory off this ped, underwear included. Hair, face "
              "and body stay. A model with no body under its clothes only loses its accessories."),
              [] {
@@ -1791,7 +1788,7 @@ void liveRows(ui::Menu& m) {
                      jobs::post(i18n::tr("Taking clothes off").c_str(), [p, who] { stripPed(p, who); });
                  }).exp();
     }
-    m.action(i18n::tr("Put Clothes Back"), i18n::tr("Back in the clothes this ped wore before Kerosene's first change: what wasn't there comes off, what "
+    m.action(i18n::tr("Put Clothes Back"), i18n::tr("Back in the clothes this ped wore before " PUREKEROSENE_NAME "'s first change: what wasn't there comes off, what "
              "was there goes on again, the game's own pieces included."),
              [] {
                  Ped q;
@@ -1801,13 +1798,6 @@ void liveRows(ui::Menu& m) {
                  else stateOf(q).keep = g_liveKeep = false;
                  jobs::post(i18n::tr("Putting clothes back").c_str(), [q, who] { restorePed(q, who); });
              });
-    m.link("Character Looks", g_liveLooks, i18n::tr("The looks the game has for this ped's model, each a whole outfit, the ones it never picks at "
-           "random included (cs_mandy's look 1). Select one to put it on."))
-        .val([] { const int n = liveLookCount(); return n < 0 ? std::string("-") : util::fmt("%d", n); })
-        .exp();
-    m.link("Clothing", g_liveClothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on.");
-    m.link("Hair & Body", g_liveBody, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
-    m.link("Outfits", g_liveOutfits, i18n::tr("Ten saved outfits of any model: wear one, and a ped of another model becomes that model in it. Save what this ped wears in any slot."));
     if (g_liveMode == Live::Npc) {
         m.action(i18n::tr("Dress Like Me"), i18n::tr("Puts what you're wearing on this ped. Pieces made for the other body are made for its body; "
                  "the ones that have no version for it are left out."),
@@ -1836,10 +1826,11 @@ void liveRows(ui::Menu& m) {
                  }).exp();
     }
     m.toggle("Both Genders", &g_liveAllGenders, "Also list items tagged for the other gender (they may not fit).", [] { ui::refresh(); });
-    m.info("Note", i18n::tr("Any piece from the catalog, on any ped: each one is loaded by the game, takes the place of what it covers and goes "
-           "on where the ped stands. A piece made for another body may not show. The game can dress an ambient ped again "
-           "when it reloads it; peds you spawned keep their clothes."),
-           [] { return std::string("EXP"); });
+    // Note (hidden 2026-12-10 at the user's request, kept for later: see the project's pk-queue.md, "Hidden"):
+    // m.info("Note", i18n::tr("Any piece from the catalog, on any ped: each one is loaded by the game, takes the place of what it covers and goes "
+    //        "on where the ped stands. A piece made for another body may not show. The game can dress an ambient ped again "
+    //        "when it reloads it; peds you spawned keep their clothes."),
+    //        [] { return std::string("EXP"); });
 }
 
 void buildLiveMenus() {
