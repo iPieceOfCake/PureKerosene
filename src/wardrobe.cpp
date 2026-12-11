@@ -2629,6 +2629,16 @@ void becomeCopyOf(const Ped p) {
     }
     util::notify(i18n::tr("You are now a copy of %s: Restore Original Character brings you back").c_str(), label.c_str());
 }
+// Spawn Jason (Ped Spawner): a new ped of Jason's model, dressed in everything the source wears, his body and face
+// included (same model: the look is copied too). Worker fiber.
+void dressLikePed(const Ped& target, const Ped& source, const std::string& who) {
+    if (!alive(target) || !alive(source)) return;
+    const Outfit o = capture(source, true);
+    util::log("dress like: %s from %s, look %d, %zu pieces", who.c_str(), pedLabel(source).c_str(), o.look, o.keys.size());
+    if (o.empty()) return;
+    pedClothingFor(target, "");
+    dressPedIn(target, who, o, util::fmt(i18n::tr("%s's look").c_str(), who.c_str()));
+}
 void dressSavedNpc(const Ped& p, int slot) {
     const SavedNpc s = readSavedNpc(slot);
     if (!alive(p) || game::modelOf(p) != s.model) return;

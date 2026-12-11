@@ -450,6 +450,7 @@ bool saveNpc(const Ped& p, int slot, std::string* what);  // worker fiber (waits
 uint64_t savedNpcModel(int slot);                          // 0: the slot is empty
 std::string savedNpcSummary(int slot);                     // "Name: 12 pieces", "" when empty
 std::string savedNpcLabel(int slot);                       // "Name, look 12" for the row's value, "" when empty
+void dressLikePed(const Ped& target, const Ped& source, const std::string& who);  // worker fiber: target in all source wears, look included
 void dressSavedNpc(const Ped& p, int slot);                // worker fiber: p (of the slot's model) in the saved outfit
 void becomeSavedNpc(int slot);                             // worker fiber: you become the slot's model, in its outfit
 bool clearSavedNpc(int slot);                              // empties the slot (false: saved_npcs.ini couldn't be written)
