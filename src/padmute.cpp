@@ -5,6 +5,7 @@
 // No code is patched: only pointer-sized import entries, and only while muting is switched on.
 #include "core.h"
 #include <windows.h>
+#include "MinHook.h"
 #include <cstring>
 #include <strings.h>
 
@@ -67,9 +68,11 @@ WORD xinputBit(int vk) {
     }
 }
 bool g_tried = false;
+bool g_sdlInImports = false;  // larp imports SDL3.dll: the table entries already cover it
 
 struct Slot {
-    void** where = nullptr;  // the game's import table entry
+    void** where = nullptr;  // the game's import table entry (nullptr: an inline hook on SDL3.dll's export, `target`)
+    void* target = nullptr;
     void* orig = nullptr;    // what it held before
     void* ours = nullptr;
     const char* name = "";
@@ -155,10 +158,59 @@ void scanImports() {
             const char* fn = (const char*)((IMAGE_IMPORT_BY_NAME*)(base + names->u1.AddressOfData))->Name;
             for (const Want& w : kWant)
                 if (!strcasecmp(dll, w.dll) && !strcmp(fn, w.fn)) {
-                    if (patchSlot((void**)&iat->u1.Function, w.ours, w.fn)) util::log("pad mute: hooked %s!%s", w.dll, w.fn);
+                    if (patchSlot((void**)&iat->u1.Function, w.ours, w.fn)) {
+                        util::log("pad mute: hooked %s!%s", w.dll, w.fn);
+                        if (!strcasecmp(w.dll, "SDL3.dll")) g_sdlInImports = true;
+                    }
                 }
         }
     }
+}
+
+// Vodka (2026-12-11) loads SDL3.dll itself (LoadLibraryW, GetProcAddress) and calls SDL_GetGamepadButton through
+// pointers it keeps, so nothing is in an import table and the guard never saw its pad: RB + Left took cover again.
+// There, the guard hooks the two SDL exports themselves (MinHook), and only once ViceHook has hooked them (their first
+// byte is its jump): ours then runs first, ViceHook's next, so ViceHook (and the menu's pad combo through it) still
+// sees the real buttons and the game gets the guarded ones. Hooked first, ours would hide the combo from ViceHook.
+bool g_sdlExports = false;
+DWORD g_sdlNextLook = 0;
+bool g_mhInit = false;
+
+bool hookExport(HMODULE m, const char* fn, void* ours) {
+    void* target = (void*)GetProcAddress(m, fn);
+    if (!target || g_count >= 16) return false;
+    if (!g_mhInit) {
+        const MH_STATUS st = MH_Initialize();
+        if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) return false;
+        g_mhInit = true;
+    }
+    void* tramp = nullptr;
+    if (MH_CreateHook(target, ours, &tramp) != MH_OK) return false;
+    Slot& sl = g_slots[g_count];
+    sl.where = nullptr; sl.target = target; sl.orig = tramp; sl.ours = ours; sl.name = fn;
+    ++g_count;  // the stand-in finds its trampoline before the hook goes live
+    if (MH_EnableHook(target) != MH_OK) {
+        --g_count;
+        MH_RemoveHook(target);
+        return false;
+    }
+    util::log("pad mute: hooked SDL3.dll!%s in the DLL (the layer loads SDL itself)", fn);
+    return true;
+}
+
+void hookSdlExports() {
+    if (g_sdlExports || g_sdlInImports) return;
+    const DWORD now = GetTickCount();
+    if (now < g_sdlNextLook) return;
+    g_sdlNextLook = now + 2000;
+    HMODULE m = GetModuleHandleW(L"SDL3.dll");
+    if (!m) return;
+    auto button = (const unsigned char*)GetProcAddress(m, "SDL_GetGamepadButton");
+    if (!button) { g_sdlExports = true; return; }
+    if (button[0] != 0xE9) return;  // ViceHook hasn't hooked it yet (it looks every 2 s): wait, so ours goes on top
+    g_sdlExports = true;
+    hookExport(m, "SDL_GetGamepadButton", (void*)&myButton);
+    hookExport(m, "SDL_GetGamepadAxis", (void*)&myAxis);
 }
 
 }  // namespace
@@ -169,6 +221,7 @@ void set(bool on) {
         scanImports();
         if (!g_count) util::log("pad mute: found no pad functions in the game's imports");
     }
+    if (on) hookSdlExports();
     InterlockedExchange(&g_mute, on ? 1 : 0);
 }
 
@@ -182,6 +235,7 @@ void guard(bool on) {
         scanImports();
         if (!g_count) util::log("pad mute: found no pad functions in the game's imports");
     }
+    if (on) hookSdlExports();
     InterlockedExchange(&g_guard, on ? 1 : 0);
 }
 
@@ -190,6 +244,11 @@ void restore() {
     InterlockedExchange(&g_mute, 0);
     InterlockedExchange(&g_guard, 0);
     for (int i = 0; i < g_count; ++i) {
+        if (!g_slots[i].where) {  // an inline hook on SDL3.dll: off and gone (ViceHook's own jump is put back under it)
+            MH_DisableHook(g_slots[i].target);
+            MH_RemoveHook(g_slots[i].target);
+            continue;
+        }
         DWORD old = 0;
         if (VirtualProtect(g_slots[i].where, sizeof(void*), PAGE_READWRITE, &old)) {
             if (*g_slots[i].where == g_slots[i].ours) *g_slots[i].where = g_slots[i].orig;
@@ -198,6 +257,9 @@ void restore() {
     }
     g_count = 0;
     g_tried = false;
+    g_sdlExports = false;
+    g_sdlInImports = false;
+    g_sdlNextLook = 0;
 }
 
 }  // namespace padmute
