@@ -566,8 +566,8 @@ int buildMenu() {
                 if (!game::transformed()) return util::notify("You're already your own character");
                 util::notify(game::restoreOriginal() ? "You're yourself again" : "Couldn't switch back (ViceHook.log)");
             });
-        })
-        .info("Current Model", "The model you're playing as.", [] { return pedName(game::me()); });
+        });
+    // Current Model is added last, under Animations (main.cpp), so it sits at the bottom of Peds.
 
     // Search All Peds and the categories (Ped Spawner and Model Changer); the Show Rejected / Model Check rows are
     // modelRows, which each page puts where it wants them.

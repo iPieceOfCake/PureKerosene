@@ -37,6 +37,7 @@ void buildMenus() {
     }
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on the ped selected in NPC Inspector, the nearest ped "
                        "or everyone nearby (as NPC Inspector > Play Animation).", [] { anims::targetSelectedPed(); });
+    ui::get(pedM).info("Current Model", "The model you're playing as.", [] { return peds::pedName(game::me()); });
     ui::get(home)
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
