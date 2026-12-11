@@ -816,6 +816,17 @@ int buildMenu() {
             }
         }
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
+        // Ped Spawner > Player & Protagonists: Jason, Lucia and Lucia with Armored Outfit first, under the search row
+        if (g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty()) {
+            int at = 1;
+            for (const char* want : {"Jason", "Lucia", "Lucia with Armored Outfit"})
+                for (size_t k = size_t(at); k < m.items.size(); ++k)
+                    if (m.items[k].label == want) {
+                        std::rotate(m.items.begin() + at, m.items.begin() + long(k), m.items.begin() + long(k) + 1);
+                        ++at;
+                        break;
+                    }
+        }
     };
     // Animals: by class, by habitat, all of them, and the controls for playing as one.
     ui::get(g_animalMenu).rebuild = [](ui::Menu& m) {
