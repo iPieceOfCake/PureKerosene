@@ -105,7 +105,16 @@ void learn(const Character& c, const Ped& p) {
     readLearned();
     Learned l;
     const models::Model* m = models::find(models::PEDS, game::modelOf(p));
-    if (!c.name && !m) return;  // a model that isn't in the list: nothing to name them by (they stay Unknown Character)
+    if (!c.name && !m) {  // a model that isn't in the list: nothing to name them by (they stay Unknown Character)
+        static std::map<uint32_t, uint64_t> s_logged;
+        const uint64_t key = game::modelOf(p);
+        if (s_logged[c.hash] != key) {
+            s_logged[c.hash] = key;
+            util::log("story character %08X: model 0x%016llX isn't in peds.txt (%s), so it can't be named yet", c.hash,
+                      (unsigned long long)key, PED::IS_PED_MALE(p) ? "male" : "female");
+        }
+        return;
+    }
     l.name = c.name ? tidyName(c.name) : plainName(models::label(*m));
     Learned& cur = g_learned[c.hash];
     if (cur.name == l.name) return;
