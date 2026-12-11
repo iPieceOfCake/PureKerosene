@@ -62,7 +62,7 @@ void hold(Ped p) {
 }
 
 std::string selName() {
-    if (!game::exists(g_sel)) return "none";
+    if (!game::exists(g_sel)) return "None";
     return models::prettyName(peds::nameOf(game::modelOf(g_sel)));
 }
 
@@ -136,6 +136,12 @@ int buildMenu() {
 
     ui::get(id)
         .info("Selected", "The ped your commands go to.", [] { return selName(); })
+        .action("Select Aimed Ped", "Select the ped you aimed at: aim at them, open the menu and press this (within 20 s).", [] {
+            Entity e = game::recentAimedPed(20.0);
+            if (!game::isPed(e) || PED::IS_PED_A_PLAYER(e)) return util::notify("Aim at a ped first");
+            g_sel = e;
+            util::notify("Selected %s", selName().c_str());
+        })
         .toggle("Scan Nearby Peds", &g_scan, "Keep a list of the peds around you, refreshed every second, to cycle through. Off: the "
                 "inspector stops, and the selection (and its marker) is let go.", [] {
             if (g_scan) return;
@@ -143,13 +149,19 @@ int buildMenu() {
             g_sel = Ped{};
         })
         .integer("Scan Radius", &g_radius, 5, 150, 5, "%d m", "How far the scan looks.")
-        .list("Selected Ped", &g_selIdx, {"0 found"}, "Left / Right steps through the peds the scan found, nearest first.", [] {
+        .list("Selected Ped", &g_selIdx, {"0 Found"}, "Left / Right steps through the peds the scan found, nearest first.", [] {
             if (g_list.empty()) return;
             g_selIdx = std::max(0, std::min(g_selIdx, int(g_list.size()) - 1));
             g_sel = g_list[size_t(g_selIdx)];
         })
         .toggle("3D Selection Marker", &g_marker, "Floating marker above the selected ped, with its name and distance.")
         .toggle("Lock Tasks", &g_lockTasks, "Stop ambient reactions from cancelling the commands below.")
+        .toggle("Freeze", &g_freezeShown, "Pins the selected ped in place. Off releases it.", [] {
+            if (!needSel()) { g_freezeShown = false; return; }
+            ENTITY::FREEZE_ENTITY_POSITION(g_sel, g_freezeShown ? TRUE : FALSE);
+            g_frozenPeds.erase(std::remove(g_frozenPeds.begin(), g_frozenPeds.end(), g_sel), g_frozenPeds.end());
+            if (g_freezeShown) g_frozenPeds.push_back(g_sel);
+        })
         .list("Give Weapons", &g_weaponSet, sets, "Pick one of the game's weapon sets with Left / Right, then Enter (A) gives it to the "
               "selected ped (replaces what it carries).")
         .onEnter([] {
@@ -157,6 +169,8 @@ int buildMenu() {
             game::giveWeaponSet(g_sel, g_weaponSet);
             util::notify("Gave the %s set", game::kWeaponSetNames[g_weaponSet]);
         })
+        .link("Play Animation", anims::menuId(), "Every scenario animation in the game, played on the selected ped: the Animations "
+              "page opens with Play On set to Selected Ped.", [] { anims::targetSelectedPed(); })
         .list("Play Scenario", &g_scenario, scen,
               "Pick a scenario with Left / Right, then Enter (A) starts it on the selected ped. Scenarios come from "
               "PureKerosene\\scenarios.txt: capture real ones with the ViceHook console (trace TASK_START_SCENARIO*) and add them there.")
@@ -167,19 +181,15 @@ int buildMenu() {
             TASK::TASK_START_SCENARIO_IN_PLACE_HASH(g_sel, g_scenarios[size_t(g_scenario)].second, 0, TRUE, 0, -1.0f, FALSE);
         })
         .exp()
-        .action("Select Aimed Ped", "Select the ped you aimed at: aim at them, open the menu and press this (within 20 s).", [] {
-            Entity e = game::recentAimedPed(20.0);
-            if (!game::isPed(e) || PED::IS_PED_A_PLAYER(e)) return util::notify("Aim at a ped first");
-            g_sel = e;
-            util::notify("Selected %s", selName().c_str());
-        })
+        .link("Clothing", wardrobe::pedClothingMenu(),
+              "Put any piece from the wardrobe catalog on the selected ped (tops, pants, shoes, hats, glasses, hair...), take "
+              "pieces off again, or take everything off. Each piece is loaded by the game and goes on where the ped stands.",
+              [] { if (game::exists(g_sel)) wardrobe::pedClothingFor(g_sel, ""); })
+        .exp()
+        .action("Next Outfit", "Swap the selected ped for the same character in its next outfit variant (_00 -> _01).",
+                [] { swapAppearance(+1); })
+        .action("Previous Outfit", "Swap the selected ped for its previous outfit variant.", [] { swapAppearance(-1); })
         // ---- control ----
-        .toggle("Freeze", &g_freezeShown, "Pins the selected ped in place. Off releases it.", [] {
-            if (!needSel()) { g_freezeShown = false; return; }
-            ENTITY::FREEZE_ENTITY_POSITION(g_sel, g_freezeShown ? TRUE : FALSE);
-            g_frozenPeds.erase(std::remove(g_frozenPeds.begin(), g_frozenPeds.end(), g_sel), g_frozenPeds.end());
-            if (g_freezeShown) g_frozenPeds.push_back(g_sel);
-        })
         .action("Clone", "Create a copy of the selected ped next to it (same model).", [] {
             if (!needSel()) return;
             uint64_t key = game::modelOf(g_sel);
@@ -252,18 +262,7 @@ int buildMenu() {
             if (!needSel()) return;
             PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_sel, FALSE);
             TASK::CLEAR_PED_TASKS(g_sel, FALSE, FALSE);
-        }).exp()
-        .link("Play Animation", anims::menuId(), "Every scenario animation in the game, played on the selected ped: the Animations "
-              "page opens with Play On set to Selected Ped.", [] { anims::targetSelectedPed(); })
-        // ---- appearance ----
-        .action("Next Outfit", "Swap the selected ped for the same character in its next outfit variant (_00 -> _01).",
-                [] { swapAppearance(+1); })
-        .action("Previous Outfit", "Swap the selected ped for its previous outfit variant.", [] { swapAppearance(-1); })
-        .link("Clothing", wardrobe::pedClothingMenu(),
-              "Put any piece from the wardrobe catalog on the selected ped (tops, pants, shoes, hats, glasses, hair...), take "
-              "pieces off again, or take everything off. Each piece is loaded by the game and goes on where the ped stands.",
-              [] { if (game::exists(g_sel)) wardrobe::pedClothingFor(g_sel, ""); })
-        .exp();
+        }).exp();
     return id;
 }
 
@@ -275,7 +274,7 @@ void tick(double now) {
         const int i = selIndex();
         g_selIdx = std::max(0, i);
         std::vector<std::string> opts;
-        if (g_list.empty()) opts.push_back(g_scan ? "0 found" : "scan off");
+        if (g_list.empty()) opts.push_back(g_scan ? "0 Found" : "Scan Off");
         else if (i < 0) opts.assign(g_list.size(), util::fmt("- / %zu", g_list.size()));
         else for (size_t k = 0; k < g_list.size(); ++k) opts.push_back(util::fmt("%zu / %zu", k + 1, g_list.size()));
         ui::setListOptions(g_menuId, &g_selIdx, opts);

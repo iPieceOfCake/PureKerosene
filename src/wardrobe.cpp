@@ -865,7 +865,7 @@ bool storyPedNow(const Ped& p) {
     return n == "Jason" || n == "Lucia";
 }
 std::string pedLabel(const Ped& p) {
-    if (!game::exists(p)) return i18n::tr("none");
+    if (!game::exists(p)) return i18n::tr("None");
     const std::string n = controlledName(p);
     return n == "Jason" || n == "Lucia" ? i18n::name("category", n.c_str(), n) : models::prettyName(n);
 }
@@ -1886,7 +1886,7 @@ void buildLiveMenus() {
     ui::get(g_liveWearing).rebuild = [](ui::Menu& m) {
         const Ped p = liveTarget();
         std::string why;
-        if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("none"); }); return; }
+        if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("None"); }); return; }
         const std::vector<Piece> on = piecesOn(p, &why);
         if (on.empty()) { m.info("Wearing Now", why.empty() ? i18n::tr("Nothing that comes off.") : why, [] { return std::string("0"); }); return; }
         const std::vector<uint32_t>& mine = addedOn(p);
@@ -1902,7 +1902,7 @@ void buildLiveMenus() {
     // Character Looks (0.10.0, pull request #26 by dschmidt10): the model's own looks, any one of them on the ped.
     ui::get(g_liveLooks).rebuild = [](ui::Menu& m) {
         const Ped p = liveTarget();
-        if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("none"); }); return; }
+        if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("None"); }); return; }
         m.info(g_liveMode == Live::Self ? "Character" : "Ped", "Whose looks these are: the ped this page dresses.", [] { return pedLabel(liveTarget()); });
         std::string why;
         std::vector<uint32_t> ids;
@@ -1944,7 +1944,7 @@ void buildLiveMenus() {
     };
     ui::get(g_liveOutfits).rebuild = [](ui::Menu& m) {
         const Ped p = liveTarget();
-        if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("none"); }); return; }
+        if (!alive(p)) { m.info("Ped", "No ped selected.", [] { return i18n::tr("None"); }); return; }
         util::Ini ini;
         ini.load(outfitsPath());
         if (migrateOutfits(ini)) saveOutfits(ini);

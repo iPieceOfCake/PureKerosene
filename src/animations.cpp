@@ -19,13 +19,17 @@ const int kCount = int(sizeof(kAnims) / sizeof(kAnims[0]));
 const int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
 
 int g_groupMenu = -1, g_group = 0, g_searchMenu = -1;
-int g_target = 0;   // 0 you, 1 nearest ped, 2 everyone nearby, 3 the ped selected in NPC Inspector
+// Two ways in: from Home (and Peds) the animations play on you; from NPC Inspector > Play Animation on the selected
+// ped, the nearest ped or everyone nearby (Play On).
+int g_mode = 0;     // 0 you (Home), 1 other peds (NPC Inspector)
+int g_npcOn = 0;    // NPC Inspector's Play On: 0 selected ped, 1 nearest ped, 2 everyone nearby
 int g_menu = -1;
+int target() { static const int kMap[] = {3, 1, 2}; return g_mode == 0 ? 0 : kMap[std::max(0, std::min(2, g_npcOn))]; }  // 0 you, 1 nearest, 2 everyone, 3 selected
 int g_method = 0;   // 0 in place, 1 at your position
 bool g_enter = true;
 uint32_t g_last = 0;
 std::string g_lastName;
-const std::vector<std::string> kTargets = {"You", "Nearest Ped", "Everyone Nearby", "Selected Ped"};
+const std::vector<std::string> kTargets = {"Selected Ped", "Nearest Ped", "Everyone Nearby"};
 const std::vector<std::string> kMethods = {"In Place", "At Your Position"};
 
 void playOn(const Ped& p, uint32_t h) {
@@ -42,8 +46,9 @@ void playOn(const Ped& p, uint32_t h) {
 std::vector<Ped> targets() {
     std::vector<Ped> out;
     Ped me = game::me();
-    if (g_target == 0) out.push_back(me);
-    else if (g_target == 3) {
+    const int t = target();
+    if (t == 0) out.push_back(me);
+    else if (t == 3) {
         const Ped p = npc::selected();
         if (game::exists(p)) out.push_back(p);
         else util::notify("Select a ped in NPC Inspector first");
@@ -52,7 +57,7 @@ std::vector<Ped> targets() {
         for (const Ped& p : around) {
             if (p == me || !PED::IS_PED_HUMAN(p)) continue;
             out.push_back(p);
-            if (g_target == 1) break;
+            if (t == 1) break;
         }
         if (out.empty()) util::notify("No peds nearby");
     }
@@ -67,8 +72,9 @@ void play(uint32_t h, const std::string& name) {
 
 void stop() {
     Ped me = game::me();
-    if (g_target == 0) TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
-    else if (g_target == 3) { const Ped p = npc::selected(); if (game::exists(p)) TASK::CLEAR_PED_TASKS(p, TRUE, FALSE); }
+    const int t = target();
+    if (t == 0) TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
+    else if (t == 3) { const Ped p = npc::selected(); if (game::exists(p)) TASK::CLEAR_PED_TASKS(p, TRUE, FALSE); }
     else
         for (const Ped& p : game::nearbyPeds(25.f, 32))
             if (p != me) TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
@@ -105,8 +111,9 @@ int buildMenu() {
     g_searchMenu = ui::create("Search Animations", "anim_search");
 
     ui::get(id).rebuild = [](ui::Menu& m) {
-        m.action("Stop Animation", "End the current animation (on whoever \"Play On\" points at).", [] { stop(); });
-        m.list("Play On", &g_target, kTargets, "Who plays the animation you pick. Selected Ped: the ped selected in NPC Inspector.");
+        m.title = g_mode == 1 ? "Play Animation" : "Animations";
+        m.action("Stop Animation", g_mode == 1 ? "End the current animation (on whoever \"Play On\" points at)." : "End your current animation.", [] { stop(); });
+        if (g_mode == 1) m.list("Play On", &g_npcOn, kTargets, "Who plays the animation you pick: the ped selected in NPC Inspector, the nearest ped, or everyone nearby.");
         m.list("Method", &g_method, kMethods, "In place plays where they stand; At Your Position anchors the scenario there.");
         m.toggle("Enter Animation", &g_enter, "Play the scenario's intro (sitting down, lighting up...) instead of snapping into it.");
         m.action("Replay Last", "Play the last animation again.", [] {
@@ -126,8 +133,7 @@ int buildMenu() {
             for (int i = 0; i < kCount; ++i) n += kAnims[i].group == g;
             if (!n) continue;
             const int gi = g;
-            m.link(kGroups[g], g_groupMenu, util::fmt("%d animations.", n), [gi] { g_group = gi; ui::get(g_groupMenu).filter.clear(); })
-                .val([n] { return util::fmt("%d", n); });
+            m.link(kGroups[g], g_groupMenu, util::fmt("%d animations.", n), [gi] { g_group = gi; ui::get(g_groupMenu).filter.clear(); });
         }
         m.info("Animations", "Scenario animation sets in the game's data (people and animals).", [] { return util::fmt("%d", kCount); });
     };
@@ -150,6 +156,7 @@ int buildMenu() {
 }
 
 int menuId() { return g_menu; }
-void targetSelectedPed() { g_target = 3; }
+void targetSelectedPed() { g_mode = 1; g_npcOn = 0; }
+void targetYou() { g_mode = 0; }
 
 }  // namespace anims
