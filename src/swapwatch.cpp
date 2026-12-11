@@ -146,6 +146,15 @@ void dumpInventoryCode() {
               (unsigned long long)kInvIdHandlerRva);
     dumpCode(base, kInvIdHandlerRva, 2, seen);
     util::log("swap watch: code copied: %zu functions", seen.size());
+    // The reload (game+76F870..) gives the rounds back when game+50AA9B0(weapon) says so, and the path at game+76FB60..
+    // decides otherwise: their code, to read what decides a refill (2026-12-11).
+    std::set<uint64_t> seen2;
+    util::log("swap watch: the reload's refill check (game+50AA9B0) and what it calls:");
+    dumpCode(base, 0x50AA9B0, 2, seen2);
+    std::set<uint64_t> seen3;
+    util::log("swap watch: the reload's other path (game+76FB60):");
+    dumpCode(base, 0x76FB60, 0, seen3);
+    util::log("swap watch: refill code copied");
 }
 
 // One second after a swap: the controlled ped's handle entry (0x40), its script object (0x300) and the story
