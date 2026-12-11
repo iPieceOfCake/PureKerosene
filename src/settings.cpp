@@ -284,6 +284,12 @@ int buildMenu() {
             g_unloaded = true;
             util::notify(PUREKEROSENE_NAME " unloaded");
         });
+    ui::get(maintM).toggle("Model Swap Watch (log)", swapwatch::flag(),
+            "Research, read only, off at every start: while on, each time the ped you control changes (a model swap or a restore by "
+            "any menu), ViceHook.log gets that ped, its model and inventory ID, Jason's and Lucia's, the balances, the weapons, "
+            "and where the inventory IDs sit in the ped's data (then what changed there 1 s and 5 s later). Nothing in the game "
+            "is changed.",
+            [] { swapwatch::toggled(); });
     ui::get(maintM).action("Reload Plugins",
             "Unloads every plugin in the mods folder and loads it again (what ViceHook's Insert key did; this ViceHook build has "
             "no Insert key). PureKerosene restarts with it: if Render In DX12 is on and can't carry over, the menu goes back to "

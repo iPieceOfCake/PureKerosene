@@ -450,6 +450,16 @@ Limits limits() {
     }
     return l;
 }
+// Model Swap Watch (swapwatch.cpp): the controlled ped's object and its first `n` bytes, read only (VirtualQuery checks
+// every page first). False when there's no player ped or the memory can't be read.
+bool playerPedBytes(uint64_t* addr, void* out, size_t n) {
+    *addr = 0;
+    if (g_faulted || !check()) return false;
+    uint64_t ped = 0;
+    if (!guardedPed(&ped) || !ped) return false;
+    *addr = ped;
+    return peek(ped, out, n);
+}
 int64_t bankLimit() { return limits().bank; }
 int64_t pocketCap() { const int64_t v = limits().pocket; return v ? v : kWalletCap; }
 int64_t bankCap() { const int64_t v = limits().bank; return v ? v : kBuckMeCap; }
@@ -477,6 +487,7 @@ bool supported(std::string* why) {
 Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
 Result probe(uint32_t, std::vector<int64_t>*) { return Result::Unsupported; }
 int64_t bankLimit() { return 0; }
+bool playerPedBytes(uint64_t* addr, void*, size_t) { *addr = 0; return false; }
 Limits limits() { return Limits{}; }
 int64_t pocketCap() { return kWalletCap; }
 int64_t bankCap() { return kBuckMeCap; }

@@ -137,6 +137,7 @@ bool keyDown(int vk);
 int takePresses(int vk);
 void clearKeys();
 }  // namespace pausemenu
+namespace swapwatch { bool* flag(); void toggled(); void tick(double now); }  // Model Swap Watch (Maintenance): read-only log of model swaps
 namespace padmute {
 void set(bool on);   // pad readings the game's import table sees: zero while on
 void guard(bool on); // keep the menu's pad combo away from the game (on whenever the combo opens the menu)
@@ -199,6 +200,7 @@ Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);
 int64_t bankLimit();   // BuckMe's limit on this save, read live (the most one payment can be); 0 if unknown
 struct Limits { int64_t pocket = 0, bank = 0; };  // 0: couldn't be read
 Limits limits();       // the save's cash limits, read live: pocket cash and the BuckMe account (they change by chapter)
+bool playerPedBytes(uint64_t* addr, void* out, size_t n);  // the controlled ped's object, read only (Model Swap Watch)
 int64_t pocketCap();   // pocket cash limit on this save (kWalletCap if it can't be read)
 int64_t bankCap();     // the BuckMe account's limit on this save, as the app shows it (kBuckMeCap if it can't be read)
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)

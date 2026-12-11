@@ -146,6 +146,7 @@ void uiMain() {
             bodyshape::tick(now);
             addons::tick(now, dt);
             extras::tick(now);
+            swapwatch::tick(now);
             npc::drawHud();
             freecam::drawHud();
             noclip::drawHud();
