@@ -754,8 +754,9 @@ int buildMenu() {
         })
         .toggle("Keep My Money & Weapons", game::keepInventoryFlag(),
                 "A model you become uses your story character's inventory, like a skin: the same money, weapons and items, "
-                "and anything you buy or pick up goes to Jason or Lucia. Off: the model has its own, empty inventory. Applies "
-                "to the next model change (not to Play as Nearest NPC).")
+                "and anything you buy or pick up goes to Jason or Lucia. The weapon wheel shows the reserve ammo as \"+\" "
+                "while you're the model; the rounds are there (reloading works). Don't save while you're a model: Restore "
+                "first. Off: the model has its own, empty inventory. Applies to the next model change (not to Play as Nearest NPC).")
         .exp();
         std::rotate(m.items.begin() + 1, m.items.begin() + long(before), m.items.end());
         modelRows(m, false);
