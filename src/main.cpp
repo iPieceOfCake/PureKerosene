@@ -36,7 +36,8 @@ void buildMenus() {
         std::rotate(pm.items.begin(), pm.items.end() - 1, pm.items.end());
     }
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on the ped selected in NPC Inspector, the nearest ped "
-                       "or everyone nearby (as NPC Inspector > Play Animation).", [] { anims::targetSelectedPed(); });
+                       "or everyone nearby.", [] { anims::targetSelectedPed(); });
+    npc::addScenarioRow(pedM);  // Scenario, under Animations
     ui::get(pedM).info("Current Model", "The model you're playing as.", [] { return peds::pedName(game::me()); });
     ui::get(home)
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
@@ -44,6 +45,8 @@ void buildMenus() {
         .link("Vehicle Spawner", spawner, "Every vehicle in the game by category, spawn inside, despawn previous.")
         .link("Vehicle Options", vopts, "Speedometer, repair, performance, indestructible, paint.")
         .link("Wardrobe", wardrobeM, "Your clothes, hair, tattoos and accessories from the game's whole catalog (Jason's and Lucia's wardrobe, or the model you became in Peds), and Jason's and Lucia's Body Shape.")
+        .link("Model Changer", peds::changerMenu(), "Become any ped the game accepts: Play as or Copy the nearest NPC, story characters, "
+              "police, gangs, animals and more. Restore Original Character brings you back.")
         .link("Animations", animsM, "Every scenario animation in the game (dance, smoke, sit, lean, phone, workout...), on you. Other peds: Peds > Animations.", [] { anims::targetYou(); })
         .link("Peds", pedM, "Spawn any ped beside you, or become one. Story, police, gangs, animals and the rest.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")

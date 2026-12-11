@@ -458,6 +458,8 @@ void bindsLoad() {
             {"Locations|Fix Last Location", "Locations|Fix Broken Location"},
             {"Locations|Clear Fix for Last Location", "Locations|Clear Fix Broken Location"},
             {"Ped Spawner|Spawn by Model Name...", "Ped Spawner|Spawn by Model Name"},
+            {"Peds|Play as Nearest NPC", "Model Changer|Play as Nearest NPC"},
+            {"Peds|Copy Nearest NPC", "Model Changer|Copy Nearest NPC"},
         };
         for (const auto& mv : kMoved)
             if (id == mv[0]) { id = mv[1]; moved = true; }

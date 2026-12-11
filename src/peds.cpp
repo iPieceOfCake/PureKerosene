@@ -20,6 +20,7 @@
 
 namespace peds {
 namespace {
+int g_changerMenu = -1;  // Model Changer (on Home since batch 2)
 int g_catMenu = -1, g_searchMenu = -1, g_charMenu = -1, g_spawnMenu = -1, g_animalMenu = -1, g_animalCtlMenu = -1;
 int g_cat = 0;
 // Animals (0.10.0): their categories in peds.txt are "Animals/<class>/<habitat>"; the Animals page groups them by class
@@ -520,6 +521,7 @@ bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName) {
 int buildMenu() {
     int id = ui::create("Peds", "ped_clothing");
     int changer = ui::create("Model Changer", "model_changer");
+    g_changerMenu = changer;
     g_spawnMenu = ui::create("Ped Spawner", "ped_spawner");
     g_catMenu = ui::create("Category", "ped_category");
     g_searchMenu = ui::create("Search Peds", "ped_search");
@@ -531,28 +533,7 @@ int buildMenu() {
 
     ui::get(id)
         .link("Ped Spawner", g_spawnMenu, "Spawn any ped in front of you: every category in the list, from story characters to animals.")
-        .link("Model Changer", changer, "Become any ped the game accepts: story characters, police, gangs, animals and more.")
         .link("Story Characters", g_charMenu, "Jason, Lucia and the other persistent story characters.")
-        .action("Play as Nearest NPC", "Take over the person you face within 10 m (else the nearest), on foot (only the street's own people: not "
-                "story characters or a story scene's cast, your bodyguards or animals): they come to where you stand and you play as them, with their own clothes. Restore "
-                "Original Character brings you back, and they stay in the world. Also in NPC Inspector: Play As Selected Ped.", [] {
-            bool mission = false;
-            const Ped p = nearestPlayable(&mission);
-            if (!p.valid()) return util::notify(mission ? "The people near you are a special type the game controls (part of a scene), so they "
-                                                          "can't be taken over: Copy Nearest NPC can copy them instead"
-                                                        : "Nobody on foot within 10 m to play as");
-            playAs(p);
-        })
-        .action("Copy Nearest NPC", "Become a copy of the person you face within 10 m (else the nearest): their model, in the clothes they wear. "
-                "It works on anyone, the people of a story scene too (who can't be taken over); the person stays where they "
-                "are. Restore Original Character brings you back.", [] {
-            if (g_copying) return util::notify("Still copying: a moment");
-            const Ped p = nearestPerson();
-            if (!p.valid()) return util::notify("Nobody within 10 m to copy");
-            g_copying = true;
-            if (!jobs::post("Copying an NPC", [p] { wardrobe::becomeCopyOf(p); g_copying = false; ui::refresh(); }))
-                g_copying = false;
-        })
         .link("Saved NPCs", g_savedNpcsMenu, util::fmt("Save the person you face with their exact outfit, then spawn them again or "
               "become them whenever you like. %d slots, kept between game sessions.", wardrobe::kSavedNpcs))
         .val([] { return util::fmt("%d / %d", savedNpcCount(), wardrobe::kSavedNpcs); })
@@ -656,6 +637,36 @@ int buildMenu() {
 
     ui::get(changer).rebuild = [fillCategories, modelRows](ui::Menu& m) {
         fillCategories(m, false);
+        // under Search All Peds: Play as Nearest NPC, Copy Nearest NPC, Restore Original Character (also in Peds)
+        const size_t before = m.items.size();
+        m.action("Play as Nearest NPC", "Take over the person you face within 10 m (else the nearest), on foot (only the street's own people: not "
+                "story characters or a story scene's cast, your bodyguards or animals): they come to where you stand and you play as them, with their own clothes. Restore "
+                "Original Character brings you back, and they stay in the world. Also in NPC Inspector: Play As Selected Ped.", [] {
+            bool mission = false;
+            const Ped p = nearestPlayable(&mission);
+            if (!p.valid()) return util::notify(mission ? "The people near you are a special type the game controls (part of a scene), so they "
+                                                          "can't be taken over: Copy Nearest NPC can copy them instead"
+                                                        : "Nobody on foot within 10 m to play as");
+            playAs(p);
+        })
+        .action("Copy Nearest NPC", "Become a copy of the person you face within 10 m (else the nearest): their model, in the clothes they wear. "
+                "It works on anyone, the people of a story scene too (who can't be taken over); the person stays where they "
+                "are. Restore Original Character brings you back.", [] {
+            if (g_copying) return util::notify("Still copying: a moment");
+            const Ped p = nearestPerson();
+            if (!p.valid()) return util::notify("Nobody within 10 m to copy");
+            g_copying = true;
+            if (!jobs::post("Copying an NPC", [p] { wardrobe::becomeCopyOf(p); g_copying = false; ui::refresh(); }))
+                g_copying = false;
+        })
+        .action("Restore Original Character", "Back to your own story character, where you're standing now (beside the NPC, "
+                "when you were playing as one).", [] {
+            jobs::post("Restoring your character", [] {
+                if (!game::transformed()) return util::notify("You're already your own character");
+                util::notify(game::restoreOriginal() ? "You're yourself again" : "Couldn't switch back (ViceHook.log)");
+            });
+        });
+        std::rotate(m.items.begin() + 1, m.items.begin() + long(before), m.items.end());
         modelRows(m);
     };
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
@@ -671,6 +682,21 @@ int buildMenu() {
         m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
         m.action("Search in " + m.title, "Filter this category by name.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
+        // Model Changer > Player & Protagonists: Become each story character first (moved from Story Characters)
+        if (!g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty())
+            for (const Character& c : kCharacters) {
+                const Character cc = c;
+                const std::string nm = charName(c);
+                m.action("Become " + nm, "Switch your model to this story character's model (while the game has the character loaded).", [cc, nm] {
+                      jobs::post(("Becoming " + nm).c_str(), [cc, nm] {
+                          Ped p = characterPed(cc);
+                          uint64_t key = game::exists(p) ? game::modelOf(p) : 0;
+                          if (!key) return util::notify("%s isn't available at this point of the story", nm.c_str());
+                          if (game::setPlayerModel(key)) becameNote(nm);
+                          else util::notify("The game didn't switch to %s", nm.c_str());
+                      });
+                  }).exp();
+            }
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
     };
     // Animals: by class, by habitat, all of them, and the controls for playing as one.
@@ -729,15 +755,7 @@ int buildMenu() {
                   util::notify("%s is here", nm.c_str());
               });
           }).exp();
-        ch.action("Become " + nm, "Switch your model to this character's model.", [cc, nm] {
-              jobs::post(("Becoming " + nm).c_str(), [cc, nm] {
-                  Ped p = characterPed(cc);
-                  uint64_t key = game::exists(p) ? game::modelOf(p) : 0;
-                  if (!key) return util::notify("%s isn't available at this point of the story", nm.c_str());
-                  if (game::setPlayerModel(key)) becameNote(nm);
-                  else util::notify("The game didn't switch to %s", nm.c_str());
-              });
-          }).exp();
+
     }
 
     return id;
@@ -751,5 +769,7 @@ void spawnNamed(const std::string& nameOrKey) {
     const bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
     spawnBeside(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);
 }
+
+int changerMenu() { return g_changerMenu; }
 
 }  // namespace peds

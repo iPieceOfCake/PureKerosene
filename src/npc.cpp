@@ -112,10 +112,11 @@ void reset() {
 }
 
 // Scenarios of addons came or went: refill the list on the open page.
+int g_scenarioMenu = -1;  // the page the Scenario row is on (Peds)
 void reloadScenarios() {
     loadScenarios();
-    if (g_menuId < 0) return;
-    for (ui::Item& it : ui::get(g_menuId).items) {
+    if (g_scenarioMenu < 0) return;
+    for (ui::Item& it : ui::get(g_scenarioMenu).items) {
         if (it.type != ui::Type::List || it.i != &g_scenario) continue;  // by its value, not its label (labels are translated)
         it.opts.clear();
         for (auto& s : g_scenarios) it.opts.push_back(s.first);
@@ -124,15 +125,31 @@ void reloadScenarios() {
     }
 }
 
+// Peds > Scenario (moved out of NPC Inspector): pick a scenario, Enter starts it on the ped selected in NPC Inspector.
+void addScenarioRow(int menu) {
+    g_scenarioMenu = menu;
+    ui::Menu& m = ui::get(menu);
+    if (g_scenarios.empty()) loadScenarios();
+    std::vector<std::string> scen;
+    for (auto& s : g_scenarios) scen.push_back(s.first);
+    if (scen.empty()) scen.push_back("(none: see scenarios.txt)");
+    m.list("Scenario", &g_scenario, scen,
+              "Pick a scenario with Left / Right, then Enter (A) starts it on the ped selected in NPC Inspector. Scenarios come from "
+              "PureKerosene\\scenarios.txt: capture real ones with the ViceHook console (trace TASK_START_SCENARIO*) and add them there.")
+        .onEnter([] {
+            if (!needSel()) return;
+            if (g_scenarios.empty()) return util::notify("No scenarios in PureKerosene\\scenarios.txt yet");
+            hold(g_sel);
+            TASK::TASK_START_SCENARIO_IN_PLACE_HASH(g_sel, g_scenarios[size_t(g_scenario)].second, 0, TRUE, 0, -1.0f, FALSE);
+        })
+        .exp();
+}
+
 int buildMenu() {
     loadScenarios();
     int id = ui::create("NPC Inspector", "npc_inspector");
     g_menuId = id;
     std::vector<std::string> sets(game::kWeaponSetNames, game::kWeaponSetNames + game::kWeaponSetCount);
-    std::vector<std::string> scen;
-    for (auto& s : g_scenarios) scen.push_back(s.first);
-    if (scen.empty()) scen.push_back("(none: see scenarios.txt)");
-
     ui::get(id)
         .info("Selected", "The ped your commands go to.", [] { return selName(); })
         .action("Select Aimed Ped", "Select the ped you aimed at: aim at them, open the menu and press this (within 20 s).", [] {
@@ -168,18 +185,6 @@ int buildMenu() {
             game::giveWeaponSet(g_sel, g_weaponSet);
             util::notify("Gave the %s set", game::kWeaponSetNames[g_weaponSet]);
         })
-        .link("Play Animation", anims::menuId(), "Every scenario animation in the game, played on the selected ped: the Animations "
-              "page opens with Play On set to Selected Ped.", [] { anims::targetSelectedPed(); })
-        .list("Play Scenario", &g_scenario, scen,
-              "Pick a scenario with Left / Right, then Enter (A) starts it on the selected ped. Scenarios come from "
-              "PureKerosene\\scenarios.txt: capture real ones with the ViceHook console (trace TASK_START_SCENARIO*) and add them there.")
-        .onEnter([] {
-            if (!needSel()) return;
-            if (g_scenarios.empty()) return util::notify("No scenarios in PureKerosene\\scenarios.txt yet");
-            hold(g_sel);
-            TASK::TASK_START_SCENARIO_IN_PLACE_HASH(g_sel, g_scenarios[size_t(g_scenario)].second, 0, TRUE, 0, -1.0f, FALSE);
-        })
-        .exp()
         .link("Clothing", wardrobe::pedClothingMenu(),
               "Put any piece from the wardrobe catalog on the selected ped (tops, pants, shoes, hats, glasses, hair...), take "
               "pieces off again, or take everything off. Each piece is loaded by the game and goes on where the ped stands.",

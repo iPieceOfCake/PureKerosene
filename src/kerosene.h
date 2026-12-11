@@ -283,6 +283,7 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 // (a_m_m_beach_00 -> a_m_m_beach_01). dir +1 / -1. Only models the game accepts are returned.
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
+int changerMenu();                  // Model Changer (on Home)
 std::string pedName(const Ped& p);  // Jason / Lucia, the friendly model name, else Unknown Man / Woman / Animal
 void playAs(const Ped& ped);       // Play as this NPC (a job): says why not, or who you are now
 bool isLookSaved(uint64_t model, int index);     // Saved Character Looks (0.10.1, woxa99's pull request #20)
@@ -301,7 +302,8 @@ void takeOff();                   // birds: take off, or land when in the air
 void becameAnimal(const Ped& me); // worker fiber, after a model change: its animal weapon, a word about water
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
-namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
+namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios();
+                      void addScenarioRow(int menu); }  // Peds > Scenario, on the inspector's ped  // select / selected: the inspector's ped; reloadScenarios: addons came or went
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
