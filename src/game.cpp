@@ -226,9 +226,12 @@ static double g_showUntil = 0;
 static bool g_keepInventory = true;
 static wallet::InvLink g_inv;
 static Ped g_invModel;
+static uint32_t g_invChar = 0;  // whose inventory the model uses: Jason's or Lucia's persistent-character hash
 static void unlinkFor(const Ped& p) {
     if (!g_inv.entry || p != g_invModel) return;
+    util::log("inventory link: undoing the link to %s's inventory", g_invChar == 0x072B3FF4u ? "Jason" : g_invChar == 0xD058819Fu ? "Lucia" : "?");
     wallet::unlinkInventory(g_inv);
+    g_invChar = 0;
     g_inv = wallet::InvLink{};
     g_invModel = Ped{};
 }
@@ -546,13 +549,29 @@ static bool setPlayerModelImpl(uint64_t k) {
     if (hp > 0) ENTITY::SET_ENTITY_HEALTH(np, std::max(hp, ENTITY::GET_ENTITY_MAX_HEALTH(np, FALSE)), Entity{}, FALSE, FALSE);
     g_showUntil = util::now() + 2.0;
     if (g_keepInventory && exists(g_original) && !wasBorrowed) {
+        // Whose inventory: the story character you were, checked three ways before anything is written: its
+        // persistent-character record says Jason or Lucia, the game's ped for that record is the one kept hidden, and
+        // that ped's inventory is that character's own (Jason 0xC0000003, Lucia 0xC0000002). Any mismatch: no link.
+        const uint32_t ch = g_originalChar;
+        const char* who = ch == 0x072B3FF4u ? "Jason" : ch == 0xD058819Fu ? "Lucia" : nullptr;
+        const int expect = ch == 0x072B3FF4u ? int(0xC0000003u) : ch == 0xD058819Fu ? int(0xC0000002u) : 0;
+        const Ped record = who ? PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(ch)) : Ped{};
+        const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(g_original);
         wallet::InvLink l;
-        if (wallet::linkInventory(np.a, np.b, g_original.a, g_original.b, &l)) {
-            g_inv = l, g_invModel = np;
+        if (!who) {
+            util::log("inventory link: not made: the character you were (0x%08X) isn't Jason or Lucia", ch);
+        } else if (record != g_original) {
+            util::log("inventory link: not made: the game's %s isn't the ped kept hidden (%llX:%llX vs %llX:%llX)", who,
+                      (unsigned long long)record.a, (unsigned long long)record.b, (unsigned long long)g_original.a, (unsigned long long)g_original.b);
+        } else if (inv != expect) {
+            util::log("inventory link: not made: %s's ped has inventory %08X, not %s's own %08X", who, (unsigned)inv, who, (unsigned)expect);
+        } else if (wallet::linkInventory(np.a, np.b, g_original.a, g_original.b, &l)) {
+            g_inv = l, g_invModel = np, g_invChar = ch;
+            util::log("inventory link: made for %s (persistent character %08X, inventory %08X)", who, ch, (unsigned)inv);
+            util::notify("Using %s's money & weapons", who);
             reequip(np, heldWeapon);
-        } else {
-            util::log("model change: the model keeps its own inventory (the link wasn't made)");
         }
+        if (!g_inv.entry || g_invModel != np) util::log("model change: the model keeps its own inventory (the link wasn't made)");
     }
     util::log("model change: now 0x%016llX (%llX:%llX), story character 0x%08X kept hidden", (unsigned long long)k,
               (unsigned long long)np.a, (unsigned long long)np.b, g_originalChar);
@@ -623,6 +642,7 @@ void transformTick(double now) {
     if (g_inv.entry && !exists(g_invModel)) {  // the model went without us: its entry can't be trusted any more
         util::log("inventory link: the model is gone; the link record is dropped");
         g_inv = wallet::InvLink{};
+        g_invChar = 0;
         g_invModel = Ped{};
     }
     static double nextLinkLook = 0;
