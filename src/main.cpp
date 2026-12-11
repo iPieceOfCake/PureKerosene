@@ -30,7 +30,6 @@ void buildMenus() {
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
 
-    ui::get(creator).link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your named X, Y, Z bookmarks.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
@@ -42,8 +41,7 @@ void buildMenus() {
         .link("Peds", pedM, "Spawn any ped beside you, or become one. Story, police, gangs, animals and the rest.")
         .link("NPC Inspector", npcM, "Director mode: scan, select, marker, and command nearby peds.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
-        .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, saved locations.")
-        .link("Locations", locs, "Teleport to 1,400+ named places: search, nearest, by region or category, interiors.")
+        .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, saved freecam locations.")
         .link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your saved spots.")
         .link("World", worldM, "Freeze traffic and peds, riot mode, clear area, density.")
         .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, recording.")

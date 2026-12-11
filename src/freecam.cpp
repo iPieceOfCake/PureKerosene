@@ -29,6 +29,40 @@ bool g_haveGpRot = false;
 player::State g_preGhost;
 const wchar_t* kStateFile = L"state.ini";
 
+// Saved Freecam Locations (Creator & Freecam): named camera spots with where the camera looks, in
+// PureKerosene\freecam_locations.txt (name|x|y|z|yaw|pitch, degrees). Picking one moves the freecam there (switching it on).
+struct CamSpot { std::string name; Vector3 pos; float yaw = 0, pitch = 0; };
+std::vector<CamSpot> g_spots;
+int g_spotMenu = -1, g_spotSel = -1, g_pendingSpot = -1;
+double g_spotDeleteArmed = 0;
+std::wstring spotsPath() { return util::dataDir() + L"freecam_locations.txt"; }
+void saveSpots() {
+    std::string out = "# " PUREKEROSENE_NAME " freecam locations: name|x|y|z|yaw|pitch (degrees). Edit freely while the game is closed.\n";
+    for (const CamSpot& c : g_spots)
+        out += util::fmt("%s|%.3f|%.3f|%.3f|%.2f|%.2f\n", c.name.c_str(), c.pos.x, c.pos.y, c.pos.z, c.yaw, c.pitch);
+    if (!util::writeFile(spotsPath(), out)) util::notify("Couldn't save freecam_locations.txt");
+}
+void loadSpots() {
+    g_spots.clear();
+    for (const std::string& raw : util::readLines(spotsPath())) {
+        const std::string l = util::trim(raw);
+        if (l.empty() || l[0] == '#') continue;
+        const std::vector<std::string> p = util::split(l, '|');
+        if (p.size() < 4) continue;
+        CamSpot c;
+        c.name = util::trim(p[0]);
+        c.pos = game::vec(strtof(p[1].c_str(), nullptr), strtof(p[2].c_str(), nullptr), strtof(p[3].c_str(), nullptr));
+        c.yaw = p.size() > 4 ? strtof(p[4].c_str(), nullptr) : 0.f;
+        c.pitch = p.size() > 5 ? strtof(p[5].c_str(), nullptr) : 0.f;
+        g_spots.push_back(c);
+    }
+}
+std::string spotName(std::string s) {
+    for (char& c : s) if (c == '|' || c == '\r' || c == '\n') c = ' ';
+    s = util::trim(s);
+    return s.empty() ? util::fmt("Shot %zu", g_spots.size() + 1) : s;
+}
+
 float stick(SHORT v) {
     float f = float(v) / 32767.f;
     return std::fabs(f) < 0.18f ? 0.f : f;
@@ -227,9 +261,11 @@ void recoverAfterReload() {
 }
 
 int buildMenu() {
+    loadSpots();
+    g_spotMenu = ui::create("Freecam Location", "freecam_location");
     int id = ui::create("Creator & Freecam", "creator_freecam");
-    ui::get(id)
-        .toggle("Ghost Observer Mode", &g_ghost,
+    ui::get(id).rebuild = [](ui::Menu& m) {
+    m.toggle("Ghost Observer Mode", &g_ghost,
                 "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Menu Settings > Hotkeys (F9 unless changed).",
                 [] { bool want = g_ghost; g_ghost = !want; ghost(want); })
         .toggle("Detached Freecam", &g_wantOn,
@@ -249,7 +285,77 @@ int buildMenu() {
         })
         .info("Camera Mode", "Script camera (detached) or no-clip fallback.", [] {
             return g_mode == OFF ? std::string("off") : g_mode == SCRIPTCAM ? (g_verified ? "script camera" : "checking...") : "no-clip";
+        })
+        .action("Save Freecam Location...", "Name it, and the camera's spot and where it looks are saved to freecam_locations.txt, "
+                "listed below. The freecam must be on.", [] {
+            if (g_mode == OFF) return util::notify("Turn the freecam on first");
+            const CamSpot c{std::string(), g_pos, g_yaw, g_pitch};
+            ui::textInput("Name this freecam location:", util::fmt("Shot %zu", g_spots.size() + 1), [c](const std::string& s) {
+                CamSpot n = c;
+                n.name = spotName(s);
+                g_spots.push_back(n);
+                saveSpots();
+                util::notify("Saved \"%s\"", n.name.c_str());
+                ui::refresh();
+            });
         });
+        const Vector3 here = g_mode != OFF ? g_pos : game::coords(game::mover());
+        for (size_t i = 0; i < g_spots.size(); ++i) {
+            const int idx = int(i);
+            const CamSpot& c = g_spots[i];
+            const float d = game::dist(here, c.pos);
+            m.link(c.name, g_spotMenu, util::fmt("%.1f, %.1f, %.1f", c.pos.x, c.pos.y, c.pos.z), [idx] { g_spotSel = idx; })
+                .val([d] { return d < 1000.f ? util::fmt("%.0f m", d) : util::fmt("%.1f km", d / 1000.f); });
+        }
+    };
+
+    ui::get(g_spotMenu).rebuild = [](ui::Menu& m) {
+        if (g_spotSel < 0 || g_spotSel >= int(g_spots.size())) return;
+        m.title = g_spots[size_t(g_spotSel)].name;
+        m.action("Move Freecam Here", "Puts the freecam at this spot, looking the way it was saved (switches the freecam on if it's off).", [] {
+             g_pendingSpot = g_spotSel;
+             g_wantOn = true;
+             util::notify("Freecam at \"%s\"", g_spots[size_t(g_spotSel)].name.c_str());
+         })
+            .action("Teleport Player Here", "Puts your character at this spot (on the ground below it if it's in the air).", [] {
+                const CamSpot& c = g_spots[size_t(g_spotSel)];
+                teleport::Request r;
+                r.to = c.pos;
+                r.mode = teleport::Mode::Ground;
+                r.label = c.name;
+                teleport::go(r);
+            })
+            .action("Rename...", "Give it a new name.", [] {
+                ui::textInput("New name:", g_spots[size_t(g_spotSel)].name, [](const std::string& s) {
+                    g_spots[size_t(g_spotSel)].name = spotName(s);
+                    saveSpots();
+                    ui::refresh();
+                });
+            })
+            .action("Overwrite With Freecam Position", "Replace it with where the freecam is now and where it looks.", [] {
+                if (g_mode == OFF) return util::notify("Turn the freecam on first");
+                CamSpot& c = g_spots[size_t(g_spotSel)];
+                c.pos = g_pos, c.yaw = g_yaw, c.pitch = g_pitch;
+                saveSpots();
+                util::notify("Updated \"%s\"", c.name.c_str());
+            })
+            .action("Delete", "Press twice to delete this freecam location.", [] {
+                const double t = util::now();
+                if (t > g_spotDeleteArmed) { g_spotDeleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
+                g_spotDeleteArmed = 0;
+                const std::string n = g_spots[size_t(g_spotSel)].name;
+                g_spots.erase(g_spots.begin() + g_spotSel);
+                g_spotSel = -1;
+                saveSpots();
+                util::notify("Deleted \"%s\"", n.c_str());
+                ui::pop();
+            })
+            .info("Coordinates", "", [] {
+                if (g_spotSel < 0 || g_spotSel >= int(g_spots.size())) return std::string();
+                const CamSpot& c = g_spots[size_t(g_spotSel)];
+                return util::fmt("%.2f  %.2f  %.2f", c.pos.x, c.pos.y, c.pos.z);
+            });
+    };
     return id;
 }
 
@@ -260,6 +366,12 @@ void tick(double now, float dt) {
     if (g_wantOn && g_mode == OFF) start();
     if (!g_wantOn && g_mode != OFF) stop();
     if (g_mode == OFF) return;
+    if (g_pendingSpot >= 0 && g_pendingSpot < int(g_spots.size())) {  // Move Freecam Here: the camera goes to the saved spot
+        const CamSpot& c = g_spots[size_t(g_pendingSpot)];
+        g_pos = c.pos, g_yaw = c.yaw, g_pitch = c.pitch;
+        g_haveGpRot = false;
+    }
+    g_pendingSpot = -1;
 
     Ped p = game::me();
     if (!p.valid()) return;

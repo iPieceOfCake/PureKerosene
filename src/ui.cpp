@@ -1001,6 +1001,7 @@ static bool anyMenuKeyHeld() {
 namespace {
 struct TextEntry {
     bool active = false;
+    bool uiOnly = false;  // what `done` does never calls the game (Search): it may run on the pause thread too
     std::string prompt, value;
     std::function<void(const std::string&)> done;
 } g_text;
@@ -1032,7 +1033,7 @@ void textInputFrame() {
             g_text.active = false;
             std::string v = util::trim(g_text.value);
             auto cb = std::move(g_text.done);
-            if (cb && offGame()) runFn([cb, v] { cb(v); });  // what it does may call the game: on the script thread
+            if (cb && offGame() && !(tl_pause && g_text.uiOnly)) runFn([cb, v] { cb(v); });  // what it does may call the game: on the script thread
             else if (cb) cb(v);
             return;
         }
@@ -1052,6 +1053,7 @@ void textInputFrame() {
 
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done) {
     g_text.active = true;
+    g_text.uiOnly = false;
     g_text.prompt = i18n::tr(prompt);
     g_text.value = initial;
     g_text.done = std::move(done);
@@ -1321,7 +1323,8 @@ void activate(Item& it) {
     case Type::Action:
         if (gateExperimental(it) && it.fn) {
             auto action = it.fn;  // a copy: the action may rebuild the menu, which replaces this item (woxa99, #20)
-            runFn(action);
+            if (it.uiOnly && !tl_render) action();  // menu-only (Search): also on the pause screen, there and then
+            else runFn(action);
         }
         break;
     case Type::Toggle: adjust(it, +1); break;
@@ -1364,7 +1367,7 @@ void navigate() {
     if (home && g_searchFocus) {
         if (g_btn[B_DOWN].pressed) { g_searchFocus = false; f.sel = 0; clampScroll(f, n); g_snap = true; }
         else if (g_btn[B_UP].pressed) { g_searchFocus = false; f.sel = std::max(0, n - 1); clampScroll(f, n); g_snap = true; }
-        else if (g_btn[B_SELECT].pressed) runFn([] { openSearch(); });
+        else if (g_btn[B_SELECT].pressed) { if (tl_render) runFn([] { openSearch(); }); else openSearch(); }
         else if (g_btn[B_BACK].pressed) pop();
         return;
     }
@@ -1400,7 +1403,10 @@ void navigate() {
             if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
-        if (settings.searchKey > 0 && g_pressedNow[settings.searchKey] && !g_capturing) { runFn([] { openSearch(); }); return; }
+        if (settings.searchKey > 0 && g_pressedNow[settings.searchKey] && !g_capturing) {
+            if (tl_render) runFn([] { openSearch(); }); else openSearch();  // UI only: fine on the pause screen
+            return;
+        }
         if (settings.bindKey > 0 && g_pressedNow[settings.bindKey] && !g_capturing) {
             Item& cur = items[size_t(f.sel)];
             if (cur.type == Type::Action && !cur.bindId.empty() && get(f.menu).title != "Hotkeys") { beginBind(cur); return; }
@@ -1932,8 +1938,9 @@ void jumpTo(int menu, const std::string& label) {
     std::vector<int> path = pathOf(parentsFrom(root), menu);
     if (path.empty() || path.front() != root) path = {root, menu};
     g_nav.clear();
+    const bool live = !offGame();  // on the pause screen pages show as last built; the page is refreshed once the game runs
     for (size_t i = 0; i < path.size(); ++i) {
-        if (i > 0) runRebuild(path[i]);
+        if (i > 0 && live) runRebuild(path[i]);
         Frame f{path[i], 0, 0};
         const std::vector<Item>& items = get(path[i]).items;
         for (size_t k = 0; k < items.size(); ++k) {
@@ -1944,6 +1951,17 @@ void jumpTo(int menu, const std::string& label) {
         g_nav.push_back(f);
     }
     g_snap = true;
+    if (!live && get(menu).rebuild) {
+        const std::string want = label;
+        runFn([menu, want] {
+            if (g_nav.empty() || g_nav.back().menu != menu) return;
+            refresh();
+            const std::vector<Item>& items = get(menu).items;
+            for (size_t k = 0; k < items.size(); ++k)
+                if (items[k].label == want) { g_nav.back().sel = int(k); break; }
+            clampScroll(g_nav.back(), int(items.size()));
+        });
+    }
 }
 
 void runSearch(const std::string& typed) {
@@ -1952,7 +1970,7 @@ void runSearch(const std::string& typed) {
     g_searchQ = util::trim(typed);
     std::lock_guard<std::recursive_mutex> lk(g_uiMx);
     if (g_searchM < 0) g_searchM = create("Search Results");
-    buildUnbuiltPages();
+    if (!offGame()) buildUnbuiltPages();  // building a page may call the game: not on the pause screen
     const int root = searchRoot();
     const std::vector<int> parent = parentsFrom(root);
     std::vector<Item> found;
@@ -1976,8 +1994,10 @@ void runSearch(const std::string& typed) {
             const int target = id;
             const std::string label = it.label;
             r.fn = [target, label] { jumpTo(target, label); };
+            r.uiOnly = true;
             const std::string page = get(id).title;
             r.value = [page] { return page; };
+            r.vcache = page;  // shown at once on the pause screen too
             found.push_back(std::move(r));
         }
     }
@@ -1989,6 +2009,7 @@ void runSearch(const std::string& typed) {
            [] { return std::string(); });
     for (Item& r : found) m.items.push_back(std::move(r));
     m.action("New Search...", "Search again.", [] { ui::openSearch(); });
+    m.items.back().uiOnly = true;
     if (!g_nav.empty() && g_nav.back().menu == g_searchM) {
         g_nav.back().sel = found.empty() ? 0 : 1;
         clampScroll(g_nav.back(), int(m.items.size()));
@@ -2003,6 +2024,7 @@ void runSearch(const std::string& typed) {
 
 void openSearchNow() {
     textInput("Search:", g_searchQ, [](const std::string& q) { runSearch(q); });
+    g_text.uiOnly = true;  // on the pause screen the search runs there and then, over the pages already built
 }
 
 // A bound key pressed with the menu closed runs its row (the row's own function, as if selected).

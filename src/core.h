@@ -173,6 +173,7 @@ struct Item {
     mutable size_t optN = 0;
     mutable std::string vcache;          // value() as of the last script tick (what the smooth menu draws)
     bool bold = false;                   // label and value drawn bold
+    bool uiOnly = false;                 // its action never calls the game (Search results): runs on the pause screen too
     std::string bindId;                  // Action rows: "<page>|<label>", the key a player can bind to it
     std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
     std::string rightHint;               // what it does, for the footer ("Save Here")

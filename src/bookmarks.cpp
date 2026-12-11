@@ -132,16 +132,6 @@ int buildMenu() {
                  ui::refresh();
              });
          })
-            .action("Save Camera Location...", "Save where the freecam is (freecam must be on).", [] {
-                Vector3 p;
-                if (!freecam::position(&p)) return util::notify("Turn the freecam on first");
-                ui::textInput("Name this camera spot:", util::fmt("Shot %zu", g_marks.size() + 1), [p](const std::string& s) {
-                    g_marks.push_back({clean(s), p, 0.f});
-                    save();
-                    util::notify("Saved \"%s\"", g_marks.back().name.c_str());
-                    ui::refresh();
-                });
-            })
             .action("Go to Coordinates...", "Type X Y Z for that exact spot, or just X Y to land on the ground there (spaces or commas).", [] {
                 ui::textInput("Coordinates X Y Z (or X Y):", "", [](const std::string& s) {
                     Vector3 p;
