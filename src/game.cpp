@@ -232,6 +232,21 @@ static void unlinkFor(const Ped& p) {
     g_inv = wallet::InvLink{};
     g_invModel = Ped{};
 }
+static uint32_t currentWeaponOf(const Ped& p) {
+    alignas(16) uint64_t out[2] = {};
+    vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, out, 0, FALSE);  // GET_CURRENT_PED_WEAPON(ped, Hash*, int, bool)
+    return uint32_t(out[0]);
+}
+// After the link the model's weapons still name its old owner (their ammo store's holder), so the wheel shows the clip
+// and "+" instead of the reserve (in game, 2026-12-11: "30 +", Menyoo "30 77"). Unarmed, then the weapon again, so
+// the game equips it anew from the story character's inventory.
+static void reequip(const Ped& p, uint32_t weapon) {
+    const uint32_t unarmed = uint32_t(WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(p));
+    if (unarmed) WEAPON::SET_CURRENT_PED_WEAPON(p, unarmed, TRUE, 0, FALSE, FALSE, 0);
+    WAIT(150);
+    if (weapon && weapon != unarmed && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
+    util::log("inventory link: weapons equipped again (unarmed %08X, then %08X)", unarmed, weapon);
+}
 static bool g_changing = false;  // a change or restore is running on the worker fiber (it waits)
 struct Changing { Changing() { g_changing = true; } ~Changing() { g_changing = false; } };  // keep the new ped visible for a moment (the game may re-hide it once)
 
@@ -504,6 +519,11 @@ static bool setPlayerModelImpl(uint64_t k) {
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(np, TRUE, TRUE);
 
     const bool first = rememberOriginal(cur);
+    // A model you were gives its own inventory owner back BEFORE control moves: the game gives the ped that stops being
+    // the player a new object of its own, so afterwards the entry no longer holds the story character's (in game,
+    // 2026-12-11: the entry held a third object and nothing could be put back).
+    const uint32_t heldWeapon = currentWeaponOf(cur);
+    unlinkFor(cur);
     if (!takeControl(np)) {
         util::log("model change: control didn't move to the new ped");
         deleteEntity(np);
@@ -527,8 +547,12 @@ static bool setPlayerModelImpl(uint64_t k) {
     g_showUntil = util::now() + 2.0;
     if (g_keepInventory && exists(g_original) && !wasBorrowed) {
         wallet::InvLink l;
-        if (wallet::linkInventory(np.a, np.b, g_original.a, g_original.b, &l)) g_inv = l, g_invModel = np;
-        else util::log("model change: the model keeps its own inventory (the link wasn't made)");
+        if (wallet::linkInventory(np.a, np.b, g_original.a, g_original.b, &l)) {
+            g_inv = l, g_invModel = np;
+            reequip(np, heldWeapon);
+        } else {
+            util::log("model change: the model keeps its own inventory (the link wasn't made)");
+        }
     }
     util::log("model change: now 0x%016llX (%llX:%llX), story character 0x%08X kept hidden", (unsigned long long)k,
               (unsigned long long)np.a, (unsigned long long)np.b, g_originalChar);
@@ -563,6 +587,7 @@ static bool restoreOriginalImpl() {
     const float h = heading(cur);
     const Vehicle veh = PED::GET_VEHICLE_PED_IS_USING(cur, FALSE);
     const int seat = seatOf(cur, veh);
+    unlinkFor(cur);  // the model's own inventory owner back before control moves (see setPlayerModelImpl)
     hide(g_original, false);
     teleport(g_original, pos);
     ENTITY::SET_ENTITY_HEADING(g_original, h);
