@@ -493,6 +493,75 @@ bool pedLink(uint64_t a, uint64_t b, PedLink* out) {
 }
 uint64_t gameBase() { return check() ? g_base : 0; }
 
+// ---- Model Changer: the model uses the story character's inventory (2026-12-11, learned from Menyoo DX12's swap) ----
+// A ped's money, weapons and items hang off its inventory owner: the object at entry+0x18 of its 32-bit handle's entry in
+// the game's handle table (game+50AB0F0 finds the entry; 50AB0D0 returns entry+0x18), whose +8 is the inventory ID
+// (0xC0000003 Jason, 0xC0000002 Lucia; a new ped gets 0xC0000001, empty). Menyoo's model pointed its entry at Jason's
+// object, and kept his money, weapons and items (Model Swap Watch, in game). linkInventory does the same and returns
+// what it replaced; unlinkInventory puts it back. It must be put back before the model is deleted: the game would
+// otherwise tear down the story character's inventory owner with it.
+constexpr uint64_t kHandleEntryRva = 0x050AB0F0;
+const uint8_t kHandleEntrySig[12] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00};
+using HandleEntryFn = uint64_t(__fastcall*)(uint32_t handle);
+bool guardedEntry(uint32_t handle, uint64_t* out) {
+    __try {
+        *out = reinterpret_cast<HandleEntryFn>(g_base + kHandleEntryRva)(handle);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out = 0;
+        return false;
+    }
+}
+bool guardedSwap(uint64_t where, uint64_t expect, uint64_t value) {
+    __try {
+        auto* slot = reinterpret_cast<volatile uint64_t*>(where);
+        if (*slot != expect) return false;
+        *slot = value;
+        return *slot == value;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool entryCodeOk() {
+    uint8_t b[12];
+    return check() && peek(g_base + kHandleEntryRva, b, 12) && memcmp(b, kHandleEntrySig, 12) == 0;
+}
+bool linkInventory(uint64_t ma, uint64_t mb, uint64_t oa, uint64_t ob, InvLink* out) {
+    *out = InvLink{};
+    if (g_faulted || !entryCodeOk()) { util::log("inventory link: the game's handle code isn't the expected one: not linked"); return false; }
+    PedLink m, o;
+    if (!pedLink(ma, mb, &m) || !m.ok || !m.handle || !m.phys) { util::log("inventory link: the model's objects can't be read"); return false; }
+    if (!pedLink(oa, ob, &o) || !o.ok || !o.phys) { util::log("inventory link: the story character's objects can't be read"); return false; }
+    if (m.phys == o.phys) { util::log("inventory link: already linked"); return false; }
+    uint64_t entry = 0;
+    if (!guardedEntry(m.handle, &entry) || !entry || !writable(entry + 0x18, 8)) { util::log("inventory link: the model's handle entry can't be reached"); return false; }
+    uint64_t now = 0;
+    if (!peek(entry + 0x18, &now, 8) || now != m.phys) { util::log("inventory link: the model's entry doesn't hold its own object"); return false; }
+    if (!guardedSwap(entry + 0x18, m.phys, o.phys)) { util::log("inventory link: the write didn't hold"); return false; }
+    out->entry = entry, out->own = m.phys, out->story = o.phys, out->handle = m.handle;
+    PedLink after;
+    pedLink(ma, mb, &after);
+    util::log("inventory link: model handle %08X entry %llX now uses the story character's inventory owner %llX (was its own %llX); "
+              "inventory %08X -> %08X", m.handle, (unsigned long long)entry, (unsigned long long)o.phys, (unsigned long long)m.phys,
+              (unsigned)m.invId, (unsigned)after.invId);
+    return true;
+}
+bool unlinkInventory(const InvLink& l) {
+    if (!l.entry) return true;
+    if (g_faulted || !entryCodeOk()) return false;
+    uint64_t entry = 0;
+    if (!guardedEntry(l.handle, &entry) || entry != l.entry || !writable(entry + 0x18, 8)) {
+        util::log("inventory link: the model's handle entry moved or is gone: nothing put back");
+        return false;
+    }
+    if (!guardedSwap(entry + 0x18, l.story, l.own)) {
+        util::log("inventory link: the entry no longer holds the story character's owner: nothing put back");
+        return false;
+    }
+    util::log("inventory link: model handle %08X has its own inventory owner %llX back", l.handle, (unsigned long long)l.own);
+    return true;
+}
+
 // Model Swap Watch (swapwatch.cpp): the controlled ped's object and its first `n` bytes, read only (VirtualQuery checks
 // every page first). False when there's no player ped or the memory can't be read.
 bool playerPedBytes(uint64_t* addr, void* out, size_t n) {
@@ -533,6 +602,8 @@ int64_t bankLimit() { return 0; }
 bool playerPedBytes(uint64_t* addr, void*, size_t) { *addr = 0; return false; }
 bool pedLink(uint64_t, uint64_t, PedLink* out) { *out = PedLink{}; return false; }
 uint64_t gameBase() { return 0; }
+bool linkInventory(uint64_t, uint64_t, uint64_t, uint64_t, InvLink* out) { *out = InvLink{}; return false; }
+bool unlinkInventory(const InvLink&) { return true; }
 Limits limits() { return Limits{}; }
 int64_t pocketCap() { return kWalletCap; }
 int64_t bankCap() { return kBuckMeCap; }

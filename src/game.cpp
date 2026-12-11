@@ -221,6 +221,17 @@ static void releaseBorrowed(const Ped& p) {
     }
 }
 static double g_showUntil = 0;
+// A model you became uses your story character's inventory (money, weapons, items) like a skin, as Menyoo DX12's swap
+// does (wallet::linkInventory). The link is undone before that model is deleted, on every path.
+static bool g_keepInventory = true;
+static wallet::InvLink g_inv;
+static Ped g_invModel;
+static void unlinkFor(const Ped& p) {
+    if (!g_inv.entry || p != g_invModel) return;
+    wallet::unlinkInventory(g_inv);
+    g_inv = wallet::InvLink{};
+    g_invModel = Ped{};
+}
 static bool g_changing = false;  // a change or restore is running on the worker fiber (it waits)
 struct Changing { Changing() { g_changing = true; } ~Changing() { g_changing = false; } };  // keep the new ped visible for a moment (the game may re-hide it once)
 
@@ -342,6 +353,9 @@ bool rebuildStoryCharacter(uint32_t hash) {
     }
     return true;
 }
+
+bool* keepInventoryFlag() { return &g_keepInventory; }
+void unlinkInventory() { unlinkFor(g_invModel); }
 
 bool transformed() {
     loadOriginal();
@@ -498,6 +512,7 @@ static bool setPlayerModelImpl(uint64_t k) {
     }
     // Free the spot first: your story character is hidden (collision off), a previous copy is deleted, an NPC you
     // played as stays in the world (in its seat).
+    unlinkFor(cur);  // a model you were: its own inventory owner back before it goes
     if (cur == g_original) hide(cur, true);
     else if (wasBorrowed) releaseBorrowed(cur);
     else deleteEntity(cur);
@@ -510,6 +525,11 @@ static bool setPlayerModelImpl(uint64_t k) {
     show(np);
     if (hp > 0) ENTITY::SET_ENTITY_HEALTH(np, std::max(hp, ENTITY::GET_ENTITY_MAX_HEALTH(np, FALSE)), Entity{}, FALSE, FALSE);
     g_showUntil = util::now() + 2.0;
+    if (g_keepInventory && exists(g_original) && !wasBorrowed) {
+        wallet::InvLink l;
+        if (wallet::linkInventory(np.a, np.b, g_original.a, g_original.b, &l)) g_inv = l, g_invModel = np;
+        else util::log("model change: the model keeps its own inventory (the link wasn't made)");
+    }
     util::log("model change: now 0x%016llX (%llX:%llX), story character 0x%08X kept hidden", (unsigned long long)k,
               (unsigned long long)np.a, (unsigned long long)np.b, g_originalChar);
     return true;
@@ -553,6 +573,7 @@ static bool restoreOriginalImpl() {
     if (wasBorrowed) {
         releaseBorrowed(cur);
     } else {
+        unlinkFor(cur);     // the model's own inventory owner back first
         deleteEntity(cur);  // frees the seat
         if (seat >= -1) placeLike(g_original, pos, h, veh, seat);
     }
@@ -573,6 +594,11 @@ void transformTick(double now) {
         hide(g_original, false);
         clearOriginal();
         return;
+    }
+    if (g_inv.entry && !exists(g_invModel)) {  // the model went without us: its entry can't be trusted any more
+        util::log("inventory link: the model is gone; the link record is dropped");
+        g_inv = wallet::InvLink{};
+        g_invModel = Ped{};
     }
     if (now < g_showUntil && !player::state().invisible && !freecam::ghostOn() && !ENTITY::IS_ENTITY_VISIBLE(p))
         show(p);

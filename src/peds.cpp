@@ -751,7 +751,12 @@ int buildMenu() {
                 if (!game::transformed()) return util::notify("You're already your own character");
                 util::notify(game::restoreOriginal() ? "You're yourself again" : "Couldn't switch back (ViceHook.log)");
             });
-        });
+        })
+        .toggle("Keep My Money & Weapons", game::keepInventoryFlag(),
+                "A model you become uses your story character's inventory, like a skin: the same money, weapons and items, "
+                "and anything you buy or pick up goes to Jason or Lucia. Off: the model has its own, empty inventory. Applies "
+                "to the next model change (not to Play as Nearest NPC).")
+        .exp();
         std::rotate(m.items.begin() + 1, m.items.begin() + long(before), m.items.end());
         modelRows(m, false);
         // first row: Current Model (as in Peds)

@@ -171,6 +171,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         gfx::start();  // only with "Draw Menu Inside The Game" on (settings.ini, read now)
         break;
     case DLL_PROCESS_DETACH:
+        if (!reserved) game::unlinkInventory();  // a model you are: its own inventory owner back (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         moneytrace::set(false);
         gfx::stop();

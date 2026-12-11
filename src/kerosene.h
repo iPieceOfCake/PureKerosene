@@ -86,6 +86,8 @@ inline constexpr const char* kNpcInScene = "That ped is a special type the game 
 // If you are that character, control, position and seat come back to the new ped.
 // Waits: worker fiber only.
 bool rebuildStoryCharacter(uint32_t charHash);
+bool* keepInventoryFlag();                     // Model Changer: a model uses your story character's money, weapons and items
+void unlinkInventory();                       // the model's own inventory back (Unload)
 bool transformed();                           // you're controlling another ped (a model change, or an NPC you took over)
 Ped basePed();                                // your story character, even while you're another ped
 uint32_t originalCharacter();                 // its persistent-character hash when known (0 if not)
@@ -203,6 +205,9 @@ Limits limits();       // the save's cash limits, read live: pocket cash and the
 struct PedLink { bool ok = false; uint64_t script = 0; uint32_t handle = 0; uint64_t phys = 0, vtbl = 0, vfn1 = 0; int32_t at8 = 0, invId = -1; };
 bool pedLink(uint64_t a, uint64_t b, PedLink* out);  // Model Swap Watch: a ped's script object, physical object and inventory ID, read only
 uint64_t gameBase();                                   // 0 off build 1.0.2.1
+struct InvLink { uint64_t entry = 0, own = 0, story = 0; uint32_t handle = 0; };  // a model using the story character's inventory
+bool linkInventory(uint64_t modelA, uint64_t modelB, uint64_t storyA, uint64_t storyB, InvLink* out);  // Model Changer
+bool unlinkInventory(const InvLink& link);  // before the model is deleted
 bool playerPedBytes(uint64_t* addr, void* out, size_t n);  // the controlled ped's object, read only (Model Swap Watch)
 int64_t pocketCap();   // pocket cash limit on this save (kWalletCap if it can't be read)
 int64_t bankCap();     // the BuckMe account's limit on this save, as the app shows it (kBuckMeCap if it can't be read)
