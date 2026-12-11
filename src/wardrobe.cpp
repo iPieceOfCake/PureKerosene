@@ -2639,6 +2639,45 @@ void dressLikePed(const Ped& target, const Ped& source, const std::string& who) 
     pedClothingFor(target, "");
     dressPedIn(target, who, o, util::fmt(i18n::tr("%s's look").c_str(), who.c_str()));
 }
+// Saved Jason (Ped Spawner > Player & Protagonists > Jason, Right): a story character's whole look, saved off a ped of
+// their model (Jason, or a copy of him), kept in saved_npcs.ini as "story.<name> = model|outfit". The Jason row then
+// spawns his model dressed in it, even when Jason isn't loaded.
+bool saveStoryLook(const Ped& p, const std::string& who, std::string* what) {
+    if (!alive(p)) { *what = i18n::tr("That ped is gone"); return false; }
+    const Outfit o = capture(p, true);
+    if (o.empty()) { *what = util::fmt(i18n::tr("%s's clothes couldn't be read").c_str(), who.c_str()); return false; }
+    util::Ini ini;
+    ini.load(savedNpcsPath());
+    ini.set("story." + who, modelId(p) + "|" + encode(o));
+    if (!ini.save(savedNpcsPath(), "# Kerosene saved NPCs (Peds > Saved NPCs): npc.N = model|outfit, the outfit written as in outfits.ini\n")) {
+        *what = i18n::tr("Couldn't write saved_npcs.ini");
+        return false;
+    }
+    util::log("saved story look %s: from %s (%s): look %d, %zu pieces", who.c_str(), pedLabel(p).c_str(), modelId(p).c_str(), o.look, o.keys.size());
+    *what = util::fmt(i18n::tr("%s's look saved: the %s row spawns him in it now").c_str(), who.c_str(), who.c_str());
+    return true;
+}
+uint64_t storyLookModel(const std::string& who) {
+    util::Ini ini;
+    ini.load(savedNpcsPath());
+    const std::string v = ini.get("story." + who);
+    const size_t bar = v.find('|');
+    if (bar == std::string::npos) return 0;
+    const std::string id = util::trim(v.substr(0, bar));
+    return id.empty() ? 0 : modelOfId(id);
+}
+void dressStoryLook(const Ped& target, const std::string& who) {
+    util::Ini ini;
+    ini.load(savedNpcsPath());
+    const std::string v = ini.get("story." + who);
+    const size_t bar = v.find('|');
+    if (!alive(target) || bar == std::string::npos) return;
+    const Outfit o = decode(v.substr(bar + 1));
+    util::log("dress story look: %s, look %d, %zu pieces", who.c_str(), o.look, o.keys.size());
+    if (o.empty()) return;
+    pedClothingFor(target, "");
+    dressPedIn(target, who, o, util::fmt(i18n::tr("%s's saved look").c_str(), who.c_str()));
+}
 void dressSavedNpc(const Ped& p, int slot) {
     const SavedNpc s = readSavedNpc(slot);
     if (!alive(p) || game::modelOf(p) != s.model) return;

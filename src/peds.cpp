@@ -781,13 +781,36 @@ int buildMenu() {
             for (const Character& c : kCharacters) {
                 const Character cc = c;
                 if (g_spawnHere && c.hash == 0x072B3FF4u) {  // Jason: a copy (his own body can't be lent out: the story needs it)
-                    m.action("Jason", "Spawns a copy of Jason next to you: his model, dressed in everything he wears, his body and face "
-                             "included. Jason has to be loaded (you're playing as him, or he's around). The copy is yours: "
-                             "Delete Last / Delete All Spawned remove it.", [] {
+                    const bool saved = wardrobe::storyLookModel("Jason") != 0;
+                    m.action("Jason", saved
+                                 ? "Spawns Jason next to you in his saved look (Right saves it again from Jason or a copy of him). "
+                                   "Delete Last / Delete All Spawned remove him."
+                                 : "Spawns a copy of Jason next to you, in everything he wears, body and face included. Jason has to "
+                                   "be loaded. Right: Save Look, from the selected ped (a Jason copy) or Jason himself: after that "
+                                   "this row spawns him in it any time.",
+                             [] {
+                          if (const uint64_t model = wardrobe::storyLookModel("Jason"))
+                              return spawnBeside(model, "Jason", [](const Ped& p) { wardrobe::dressStoryLook(p, "Jason"); });
                           const Ped src = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(0x072B3FF4u));
                           if (!game::exists(src)) return util::notify("Jason isn't loaded right now: play as him, or go where he is");
                           spawnBeside(game::modelOf(src), "Jason", [src](const Ped& p) { wardrobe::dressLikePed(p, src, "Jason"); });
-                      }).exp();
+                      })
+                        .right([] {
+                            jobs::post("Saving Jason's look", [] {
+                                const Ped real = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(0x072B3FF4u));
+                                const uint64_t jm = game::exists(real) ? game::modelOf(real) : 0x6B13B6B43F959856ull;
+                                Ped src = npc::selected();  // the Jason copy you spawned (spawning selects it)
+                                if (!game::exists(src) || game::modelOf(src) != jm) src = real;
+                                if (!game::exists(src) || game::modelOf(src) != jm) src = g_last;
+                                if (!game::exists(src) || game::modelOf(src) != jm)
+                                    return util::notify("No Jason to save from: select your Jason copy in NPC Inspector, or be near Jason");
+                                std::string what;
+                                wardrobe::saveStoryLook(src, "Jason", &what);
+                                util::notify("%s", what.c_str());
+                                ui::refresh();
+                            });
+                        }, "Save Look")
+                        .exp();
                     continue;
                 }
                 if (g_spawnHere && c.hash == 0xD058819Fu) continue;  // Lucia: not listed here
