@@ -283,6 +283,7 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 // (a_m_m_beach_00 -> a_m_m_beach_01). dir +1 / -1. Only models the game accepts are returned.
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
+std::string pedName(const Ped& p);  // Jason / Lucia, the friendly model name, else Unknown Man / Woman / Animal
 void playAs(const Ped& ped);       // Play as this NPC (a job): says why not, or who you are now
 bool isLookSaved(uint64_t model, int index);     // Saved Character Looks (0.10.1, woxa99's pull request #20)
 void toggleSavedLook(uint64_t model, int index); // star or unstar look `index` of a model (saved_character_looks.ini)

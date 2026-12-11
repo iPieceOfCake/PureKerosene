@@ -77,7 +77,7 @@ void playAs(const Ped& target) {
     jobs::post("Switching to an NPC", [target] {
         if (const char* blocked = game::npcSwitchBlocked()) return util::notify("%s", blocked);
         if (const char* refused = game::npcRefused(target)) return util::notify("%s", refused);
-        const std::string name = models::prettyName(nameOf(game::modelOf(target)));
+        const std::string name = pedName(target);
         if (!game::playAsNpc(target)) return util::notify("Couldn't switch to %s (ViceHook.log)", name.c_str());
         becameNote(name);
         util::notify("Peds > Restore Original Character brings you back");
@@ -392,14 +392,6 @@ Ped characterPed(const Character& c) {
 }
 
 // A model's English name: peds.txt's name= (the animals have one), else the model name made readable.
-std::string label(const models::Model& m) {
-    const size_t at = m.setup.find("name=");
-    if (at != std::string::npos) {
-        const size_t end = m.setup.find(';', at);
-        return m.setup.substr(at + 5, end == std::string::npos ? std::string::npos : end - at - 5);
-    }
-    return models::prettyName(m.name);
-}
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
     std::string f = util::lower(filter);
@@ -407,13 +399,13 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
-            util::lower(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
+        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(models::label(m)).find(f) == std::string::npos &&
+            util::lower(i18n::name("ped", m.name, models::label(m))).find(f) == std::string::npos)
             continue;
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);
         uint64_t key = m.key;
-        std::string pretty = i18n::name("ped", m.name, label(m));
+        std::string pretty = i18n::name("ped", m.name, models::label(m));
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
         const bool spawn = g_spawnHere;
         const std::string verb = i18n::tr(spawn ? "Spawn" : "Become");
@@ -464,9 +456,21 @@ Ped clothingCandidate() {
     return Ped{};
 }
 
+// A ped as the menu names it: Jason or Lucia, its model's friendly name, or (a model that isn't in the lists) Unknown Man,
+// Unknown Woman or Unknown Animal, never a bare hash.
+std::string pedName(const Ped& p) {
+    if (!game::exists(p)) return "None";
+    for (uint32_t h : {0x072B3FF4u, 0xD058819Fu})  // Jason, Lucia
+        if (PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(h)) == p) return h == 0x072B3FF4u ? "Jason" : "Lucia";
+    const uint64_t key = game::modelOf(p);
+    if (const models::Model* m = models::find(models::PEDS, key)) return i18n::name("ped", m->name, models::label(*m));
+    if (!PED::IS_PED_HUMAN(p)) return "Unknown Animal";
+    return PED::IS_PED_MALE(p) ? "Unknown Man" : "Unknown Woman";
+}
+
 std::string nameOf(uint64_t key) {
     const models::Model* m = models::find(models::PEDS, key);
-    return m ? i18n::name("ped", m->name, label(*m)) : util::fmt("0x%016llX", (unsigned long long)key);
+    return m ? i18n::name("ped", m->name, models::label(*m)) : util::fmt("0x%016llX", (unsigned long long)key);
 }
 
 // Outfits of the same ped: first the numbered siblings (x_00, x_01...), else the same character family
@@ -563,7 +567,7 @@ int buildMenu() {
                 util::notify(game::restoreOriginal() ? "You're yourself again" : "Couldn't switch back (ViceHook.log)");
             });
         })
-        .info("Current Model", "The model you're playing as.", [] { return nameOf(game::modelOf(game::me())); });
+        .info("Current Model", "The model you're playing as.", [] { return pedName(game::me()); });
 
     auto fillCategories = [](ui::Menu& m, bool spawn) {
         m.link("Search All Peds", g_searchMenu, spawn ? "Find a ped by name and spawn it." : "Find a ped model by name.", [spawn] {
@@ -672,7 +676,7 @@ int buildMenu() {
             for (const models::Category& c : cats)
                 if (isAnimalCategory(c.name) && (want.empty() || part(c.name, field) == want))
                     for (int i : c.items) v.push_back(i);
-            std::sort(v.begin(), v.end(), [&](int a, int b) { return label(all[size_t(a)]) < label(all[size_t(b)]); });
+            std::sort(v.begin(), v.end(), [&](int a, int b) { return models::label(all[size_t(a)]) < models::label(all[size_t(b)]); });
             return v;
         };
         auto row = [&](const std::string& title, int field, const std::string& want, const char* desc) {

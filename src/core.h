@@ -146,6 +146,7 @@ int accepted(Kind k);
 bool validationDone();
 const Model* find(Kind k, uint64_t key);
 std::string prettyName(const std::string& name);  // "sandking_4dr" -> "Sandking 4dr"
+std::string label(const Model& m);               // the name the menu shows: name= from the list, else prettyName
 }  // namespace models
 
 // ============================================================================================

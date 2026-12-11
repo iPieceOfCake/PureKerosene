@@ -156,4 +156,15 @@ std::string prettyName(const std::string& name) {
     return out;
 }
 
+// What the menu calls a model: the list's name= when it has one (data/peds.txt: friendly names for people and animals,
+// tools/gen_ped_names.py), else the model name tidied up.
+std::string label(const Model& m) {
+    const size_t at = m.setup.find("name=");
+    if (at != std::string::npos) {
+        const size_t end = m.setup.find(';', at);
+        return m.setup.substr(at + 5, end == std::string::npos ? std::string::npos : end - at - 5);
+    }
+    return prettyName(m.name);
+}
+
 }  // namespace models

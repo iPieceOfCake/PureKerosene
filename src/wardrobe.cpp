@@ -680,7 +680,7 @@ void setPiece(uint32_t id, std::string name, bool on) {
 std::string controlledName(const Ped& p) {
     for (uint32_t h : {kJason, kLucia})
         if (PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(h)) == p) return h == kJason ? "Jason" : "Lucia";
-    return peds::nameOf(game::modelOf(p));
+    return peds::pedName(p);
 }
 void takeAll() {
     const Ped target = game::me();

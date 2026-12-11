@@ -11,7 +11,7 @@
 
 namespace npc {
 namespace {
-bool g_scan = true, g_marker = true, g_lockTasks = true;
+bool g_scan = false, g_marker = true, g_lockTasks = true;  // the scan is off until you switch it on
 int g_radius = 40;
 std::vector<Ped> g_list;
 Ped g_sel;
@@ -62,8 +62,7 @@ void hold(Ped p) {
 }
 
 std::string selName() {
-    if (!game::exists(g_sel)) return "None";
-    return models::prettyName(peds::nameOf(game::modelOf(g_sel)));
+    return peds::pedName(g_sel);
 }
 
 void loadScenarios() {

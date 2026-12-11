@@ -112,6 +112,7 @@ int buildMenu() {
 
     ui::get(id).rebuild = [](ui::Menu& m) {
         m.title = g_mode == 1 ? "Play Animation" : "Animations";
+        m.info("Animations", "Scenario animation sets in the game's data (people and animals).", [] { return util::fmt("%d", kCount); });
         m.action("Stop Animation", g_mode == 1 ? "End the current animation (on whoever \"Play On\" points at)." : "End your current animation.", [] { stop(); });
         if (g_mode == 1) m.list("Play On", &g_npcOn, kTargets, "Who plays the animation you pick: the ped selected in NPC Inspector, the nearest ped, or everyone nearby.");
         m.list("Method", &g_method, kMethods, "In place plays where they stand; At Your Position anchors the scenario there.");
@@ -135,7 +136,6 @@ int buildMenu() {
             const int gi = g;
             m.link(kGroups[g], g_groupMenu, util::fmt("%d animations.", n), [gi] { g_group = gi; ui::get(g_groupMenu).filter.clear(); });
         }
-        m.info("Animations", "Scenario animation sets in the game's data (people and animals).", [] { return util::fmt("%d", kCount); });
     };
     ui::get(g_groupMenu).rebuild = [](ui::Menu& m) {
         if (g_group < 0 || g_group >= kGroupCount) return;
