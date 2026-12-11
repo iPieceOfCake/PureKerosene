@@ -200,6 +200,9 @@ Result probe(uint32_t bucketHash, std::vector<int64_t>* stacks);
 int64_t bankLimit();   // BuckMe's limit on this save, read live (the most one payment can be); 0 if unknown
 struct Limits { int64_t pocket = 0, bank = 0; };  // 0: couldn't be read
 Limits limits();       // the save's cash limits, read live: pocket cash and the BuckMe account (they change by chapter)
+struct PedLink { bool ok = false; uint64_t script = 0; uint32_t handle = 0; uint64_t phys = 0, vtbl = 0, vfn1 = 0; int32_t at8 = 0, invId = -1; };
+bool pedLink(uint64_t a, uint64_t b, PedLink* out);  // Model Swap Watch: a ped's script object, physical object and inventory ID, read only
+uint64_t gameBase();                                   // 0 off build 1.0.2.1
 bool playerPedBytes(uint64_t* addr, void* out, size_t n);  // the controlled ped's object, read only (Model Swap Watch)
 int64_t pocketCap();   // pocket cash limit on this save (kWalletCap if it can't be read)
 int64_t bankCap();     // the BuckMe account's limit on this save, as the app shows it (kBuckMeCap if it can't be read)

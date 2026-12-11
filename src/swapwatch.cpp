@@ -33,8 +33,18 @@ std::string pedLine(const char* who, const Ped& p) {
     if (!game::exists(p)) return util::fmt("%s: none", who);
     const uint64_t m = game::modelOf(p);
     const int inv = invOf(p);
-    return util::fmt("%s: ped %llX:%llX, model %016llX (%s), inventory %d (0x%08X)", who, (unsigned long long)p.a, (unsigned long long)p.b,
+    std::string line = util::fmt("%s: ped %llX:%llX, model %016llX (%s), inventory %d (0x%08X)", who, (unsigned long long)p.a, (unsigned long long)p.b,
                      (unsigned long long)m, peds::pedName(p).c_str(), inv, (unsigned)inv);
+    wallet::PedLink l;
+    const uint64_t base = wallet::gameBase();
+    if (wallet::pedLink(p.a, p.b, &l) && l.ok)
+        line += util::fmt("; script object %llX, +9C handle %08X, physical object %llX (vtable game+%llX, inventory function game+%llX), "
+                          "its +8 = 0x%08X, the game's lookup says 0x%08X",
+                          (unsigned long long)l.script, l.handle, (unsigned long long)l.phys, (unsigned long long)(l.vtbl ? l.vtbl - base : 0),
+                          (unsigned long long)(l.vfn1 ? l.vfn1 - base : 0), (unsigned)l.at8, (unsigned)l.invId);
+    else
+        line += "; its objects couldn't be read";
+    return line;
 }
 
 // Where a 4-byte value sits in the snapshot (at most 16 places).
@@ -144,6 +154,17 @@ void report(const char* why) {
     util::log("swap watch: %s", pedLine("Jason", jason).c_str());
     util::log("swap watch: %s", pedLine("Lucia", lucia).c_str());
     util::log("swap watch: PureKerosene's own model change active: %s", game::transformed() ? "yes" : "no");
+    {  // once: the physical object's inventory function itself (what the game's lookup calls)
+        static bool vfnDumped = false;
+        wallet::PedLink l;
+        const uint64_t base = wallet::gameBase();
+        if (!vfnDumped && base && wallet::pedLink(me.a, me.b, &l) && l.ok && l.vfn1 > base) {
+            vfnDumped = true;
+            std::set<uint64_t> seen;
+            util::log("swap watch: the physical object's inventory function:");
+            dumpCode(base, l.vfn1 - base, 1, seen);
+        }
+    }
     int64_t b[4] = {};
     if (wallet::balances(b) == wallet::Result::Ok)
         util::log("swap watch: balances the game reports: pocket %lld, BuckMe %lld, stash %lld, total %lld", (long long)b[0], (long long)b[1],

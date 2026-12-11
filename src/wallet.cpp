@@ -450,6 +450,49 @@ Limits limits() {
     }
     return l;
 }
+// Model Swap Watch: the game's own path from a ped to its inventory ID, read from _INVENTORY_GET_INVENTORY_ID_FROM_PED's
+// code (handler game+3E8A2D0 -> 3EA8150, 2026-12-11): the ped's 16-byte handle -> its script object (526E340, which
+// checks it's a ped), whose +0x9C is a 32-bit handle -> the physical object (50AB0D0, the one guardedPed uses), whose
+// second virtual function returns the inventory ID. Each step is read back here; nothing is written.
+constexpr uint64_t kScriptObjRva = 0x0526E340, kInvIdOfRva = 0x03EA8150;
+const uint8_t kScriptObjSig[12] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85};
+const uint8_t kInvIdOfSig[12] = {0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08, 0x48};
+using ScriptObjFn = uint64_t(__fastcall*)(const void* guid);
+using InvIdOfFn = int32_t(__fastcall*)(const void* guid);
+bool guardedPedLink(const uint64_t guid[2], PedLink* o) {
+    __try {
+        alignas(16) uint64_t g[2] = {guid[0], guid[1]};
+        o->script = reinterpret_cast<ScriptObjFn>(g_base + kScriptObjRva)(g);
+        if (!o->script) return false;
+        if (!peek(o->script + 0x9C, &o->handle, 4) || !o->handle) return true;
+        o->phys = reinterpret_cast<EntityFn>(g_base + kEntityFromHandleRva)(o->handle);
+        if (o->phys) {
+            peek(o->phys, &o->vtbl, 8);
+            if (o->vtbl) peek(o->vtbl + 8, &o->vfn1, 8);
+            peek(o->phys + 8, &o->at8, 4);
+        }
+        alignas(16) uint64_t g2[2] = {guid[0], guid[1]};
+        o->invId = reinterpret_cast<InvIdOfFn>(g_base + kInvIdOfRva)(g2);
+        o->ok = true;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool pedLink(uint64_t a, uint64_t b, PedLink* out) {
+    *out = PedLink{};
+    if (g_faulted || !check()) return false;
+    uint8_t x[12], y[12];
+    if (!peek(g_base + kScriptObjRva, x, 12) || memcmp(x, kScriptObjSig, 12) != 0 || !peek(g_base + kInvIdOfRva, y, 12) ||
+        memcmp(y, kInvIdOfSig, 12) != 0) {
+        util::log("swap watch: the game's ped-to-inventory code isn't the expected one: not read");
+        return false;
+    }
+    const uint64_t guid[2] = {a, b};
+    return guardedPedLink(guid, out);
+}
+uint64_t gameBase() { return check() ? g_base : 0; }
+
 // Model Swap Watch (swapwatch.cpp): the controlled ped's object and its first `n` bytes, read only (VirtualQuery checks
 // every page first). False when there's no player ped or the memory can't be read.
 bool playerPedBytes(uint64_t* addr, void* out, size_t n) {
@@ -488,6 +531,8 @@ Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
 Result probe(uint32_t, std::vector<int64_t>*) { return Result::Unsupported; }
 int64_t bankLimit() { return 0; }
 bool playerPedBytes(uint64_t* addr, void*, size_t) { *addr = 0; return false; }
+bool pedLink(uint64_t, uint64_t, PedLink* out) { *out = PedLink{}; return false; }
+uint64_t gameBase() { return 0; }
 Limits limits() { return Limits{}; }
 int64_t pocketCap() { return kWalletCap; }
 int64_t bankCap() { return kBuckMeCap; }
