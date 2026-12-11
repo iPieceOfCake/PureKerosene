@@ -8,7 +8,9 @@
 //    inventory ID appear in it (4-byte values), then reads it again 1 s and 5 s later and logs what changed, so a menu
 //    that links the model to the story character's inventory shows which field it set.
 #include "kerosene.h"
+#include <windows.h>
 #include <cstring>
+#include <set>
 #include <vector>
 
 namespace swapwatch {
@@ -86,6 +88,54 @@ void follow() {
     util::log("swap watch: +%ds: %d fields changed in the ped object%s", g_followStep == 0 ? 1 : 5, total, out.c_str());
 }
 
+// The game's code for _INVENTORY_GET_INVENTORY_ID_FROM_PED (handler at game+0x3E8A2D0, from ViceHook's console `info`,
+// 2026-12-11) and the functions it calls, copied into the log once, to be disassembled offline: it shows where a ped
+// keeps its inventory ID. Read only; each page is checked with VirtualQuery first.
+constexpr uint64_t kInvIdHandlerRva = 0x3E8A2D0;
+bool codeReadable(uint64_t p, size_t n) {
+    for (uint64_t a = p & ~0xFFFull; a < p + n; a += 0x1000) {
+        MEMORY_BASIC_INFORMATION mi{};
+        if (!VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof mi) || mi.State != MEM_COMMIT || (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            return false;
+    }
+    return true;
+}
+void dumpCode(uint64_t base, uint64_t rva, int depth, std::set<uint64_t>& seen) {
+    if (seen.count(rva) || seen.size() >= 14) return;
+    seen.insert(rva);
+    constexpr size_t kLen = 0x200;
+    uint8_t b[kLen];
+    const uint64_t at = base + rva;
+    if (!codeReadable(at, kLen)) { util::log("swap watch: code at game+%llX isn't readable", (unsigned long long)rva); return; }
+    memcpy(b, reinterpret_cast<const void*>(at), kLen);
+    for (size_t o = 0; o < kLen; o += 32) {
+        std::string hex;
+        for (size_t i = 0; i < 32; ++i) hex += util::fmt("%02X", b[o + i]);
+        util::log("swap watch: code game+%llX: %s", (unsigned long long)(rva + o), hex.c_str());
+    }
+    if (depth <= 0) return;
+    for (size_t o = 0; o + 5 <= kLen; ++o) {
+        if (b[o] != 0xE8 && b[o] != 0xE9) continue;
+        int32_t rel;
+        memcpy(&rel, &b[o + 1], 4);
+        const uint64_t t = rva + o + 5 + int64_t(rel);
+        if (t < 0x1000 || t > 0x10000000) continue;  // inside the game image only
+        dumpCode(base, t, depth - 1, seen);
+    }
+}
+void dumpInventoryCode() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+    if (!base) return;
+    std::set<uint64_t> seen;
+    util::log("swap watch: the game's code behind _INVENTORY_GET_INVENTORY_ID_FROM_PED (handler game+%llX) and what it calls:",
+              (unsigned long long)kInvIdHandlerRva);
+    dumpCode(base, kInvIdHandlerRva, 2, seen);
+    util::log("swap watch: code copied: %zu functions", seen.size());
+}
+
 void report(const char* why) {
     const Ped me = game::me();
     const Ped jason = storyPed(0x072B3FF4u), lucia = storyPed(0xD058819Fu);
@@ -116,6 +166,7 @@ void toggled() {
         g_lastInv = -1;
         g_next = 0;
         util::log("swap watch: on");
+        dumpInventoryCode();
         util::notify("Model Swap Watch on: swaps are written to ViceHook.log");
     } else {
         g_followStep = 2;
