@@ -526,6 +526,37 @@ bool entryCodeOk() {
     uint8_t b[12];
     return check() && peek(g_base + kHandleEntryRva, b, 12) && memcmp(b, kHandleEntrySig, 12) == 0;
 }
+// The inventory owner's "AI" flag (2026-12-11, from the reload's refill check game+14F2070 on owner+0x190): an encoded
+// bit in the bytes at owner+0x44C (value) and +0x44D (key). x = b44C ^ rol8(b44D, 1); the flag is bit k of x, where
+// s = (rol8(b44D, 1) & 3) + 5 and k = (8 - (4 + s) % 8) % 8; set: a player's inventory (reloads use the reserve), clear: an AI
+// ped's (reloads give the rounds back, the wheel shows "+"). Jason in play: D1/17 (set); after Menyoo's swap 2B/6A (set);
+// after ours AB/6A (clear: the game marks the ped you leave as AI when control moves, and the model inherited it).
+uint8_t rol8(uint8_t v, int n) { n &= 7; return uint8_t((v << n) | (v >> ((8 - n) & 7))); }
+bool ownerIsPlayer(uint8_t b44c, uint8_t b44d, int* bit) {
+    const uint8_t key = rol8(b44d, 1);
+    const int s = (key & 3) + 5, k = (8 - (4 + s) % 8) % 8;
+    if (bit) *bit = k;
+    return ((b44c ^ key) >> k) & 1;
+}
+// Marks the owner as a player's inventory, the game's encoding kept (only the flag's bit changes). True if it is one now.
+bool markOwnerPlayer(uint64_t owner) {
+    uint8_t b[2] = {};
+    if (!peek(owner + 0x44C, b, 2)) return false;
+    int k = 0;
+    if (ownerIsPlayer(b[0], b[1], &k)) return true;
+    const uint8_t now = uint8_t(b[0] ^ (1u << k));
+    if (!writable(owner + 0x44C, 1)) return false;
+    __try {
+        *reinterpret_cast<volatile uint8_t*>(owner + 0x44C) = now;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    uint8_t c[2] = {};
+    const bool ok = peek(owner + 0x44C, c, 2) && ownerIsPlayer(c[0], c[1], nullptr);
+    util::log("inventory link: the owner was marked as an AI ped's (%02X/%02X): now %02X/%02X, %s", b[0], b[1], c[0], c[1],
+              ok ? "a player's" : "NOT a player's");
+    return ok;
+}
 bool linkInventory(uint64_t ma, uint64_t mb, uint64_t oa, uint64_t ob, InvLink* out) {
     *out = InvLink{};
     if (g_faulted || !entryCodeOk()) { util::log("inventory link: the game's handle code isn't the expected one: not linked"); return false; }
@@ -549,6 +580,7 @@ bool linkInventory(uint64_t ma, uint64_t mb, uint64_t oa, uint64_t ob, InvLink* 
     else
         util::log("inventory link: the owner's back-pointer (+130 = %llX) isn't the story character's script object %llX: left alone",
                   (unsigned long long)back, (unsigned long long)o.script);
+    markOwnerPlayer(o.phys);  // the model's guns use the reserve on reload, as the story character's do
     PedLink after;
     pedLink(ma, mb, &after);
     util::log("inventory link: model handle %08X entry %llX now uses the story character's inventory owner %llX (was its own %llX); "
