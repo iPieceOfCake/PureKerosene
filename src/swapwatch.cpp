@@ -154,6 +154,23 @@ void dumpInventoryCode() {
     std::set<uint64_t> seen3;
     util::log("swap watch: the reload's other path (game+76FB60):");
     dumpCode(base, 0x76FB60, 0, seen3);
+    // Round 2: what decides it. 1EA7D0 asks 14F2070(owner+0x190) first; 50AAFB0's exits; the store's owner function
+    // (the store's vtable game+6396DB0, slot 0x58); the store check 12E22D0 on the reload's other path.
+    std::set<uint64_t> seen4;
+    util::log("swap watch: game+14F2070 (asked first by the refill list check):");
+    dumpCode(base, 0x14F2070, 1, seen4);
+    std::set<uint64_t> seen5;
+    util::log("swap watch: the end of game+50AAFB0:");
+    dumpCode(base, 0x50AB05A, 0, seen5);
+    uint64_t vfn = 0;
+    if (wallet::readBytes(base + 0x6396DB0 + 0x58, &vfn, 8) && vfn > base) {
+        std::set<uint64_t> seen6;
+        util::log("swap watch: the ammo store's owner function (vtable slot 0x58):");
+        dumpCode(base, vfn - base, 1, seen6);
+    }
+    std::set<uint64_t> seen7;
+    util::log("swap watch: game+12E22D0 (the reload's store check):");
+    dumpCode(base, 0x12E22D0, 1, seen7);
     util::log("swap watch: refill code copied");
 }
 
