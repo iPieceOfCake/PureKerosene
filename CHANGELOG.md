@@ -14,6 +14,21 @@ inside the game's DX12 frame, friendly names for every ped, the story characters
 and Lucia, Model Changer on Home, Time and Weather pages of their own, Cash & Bank through the game's own payments, and
 our own ViceHook build. Tested on Vodka (the main runner from 2026-12-11) and larp.
 
+Batch 5 (2026-12-11, tested on Vodka)
+- **Model Changer > Keep My Money & Weapons** (EXP, on): a model you become uses your story character's inventory,
+  like a skin: Jason's or Lucia's money, weapons and items, and what you buy or pick up goes to them. Learned from
+  Menyoo DX12's swap with the Model Swap Watch: a ped reaches its inventory through its handle's entry in the game's
+  handle table (entry+0x18, the inventory owner whose +8 is the inventory ID: Jason 0xC0000003, Lucia 0xC0000002, a
+  new ped 0xC0000001); the model's entry is pointed at the story character's owner. Before linking, the character is
+  checked three ways (persistent record, the hidden ped, its own inventory ID) and named in a notification. The link
+  is undone before control moves (Restore, another model, Unload), since the game gives the ped that stops being the
+  player a new object. Known: the model's guns don't draw from the story character's reserve yet (unlimited while
+  you're the model; the wheel shows "+"); Menyoo's swap does, and that's next.
+- **Maintenance > Model Swap Watch (log)** (research, read only, off at start): logs every change of the ped you
+  control with its model, script object, handle, inventory owner and ID, Jason's and Lucia's, the balances, the
+  weapons, and what changed in the ped's data 1 s and 5 s later; the first time, it copies the game's code behind
+  _INVENTORY_GET_INVENTORY_ID_FROM_PED into the log.
+
 Batch 4 (2026-12-11, tested on Vodka)
 - **Cash & Bank: the save's own limits, read live.** Menyoo DX12's notes say the cash limits change by chapter, so the
   fixed $20,000 / $1,000,000 are now only fallbacks. Pocket cash and BuckMe limits come from the game's limits table

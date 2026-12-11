@@ -57,7 +57,7 @@ is for the same build only; reloading across two builds can crash).
   side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
   Options > Remove Tracker takes it off any car you're in
 - **Peds:** **Model Changer** on Home (become any ped and keep control, Play as / Copy Nearest NPC, Restore Original
-  Character). **Player & Protagonists** lists the story characters by name, to spawn or become, named the first time
+  Character; with Keep My Money & Weapons, a model uses Jason's or Lucia's money, weapons and items, like a skin). **Player & Protagonists** lists the story characters by name, to spawn or become, named the first time
   the game has them loaded and renamed with Right. **Jason** and **Lucia** sit at the top: Right on their row saves
   their whole look, and Enter spawns them in it any time. Saved NPCs, Saved Character Looks, Delete Last / All Spawned
 - **NPC Inspector** (inside Peds): scan nearby peds (off until you turn it on), pick one, freeze, lock tasks, arm,
@@ -93,7 +93,7 @@ is for the same build only; reloading across two builds can crash).
   never under it
 - **Menu:** drawn inside the game's DX12 frame (Render In DX12) with exact-size fonts, or by ViceHook's overlay; works
   on the pause screen; **key binds** on any action row (Delete); its own notifications; Mute Game Input while open;
-  Reload Plugins and Unload PureKerosene in Maintenance
+  Reload Plugins, Unload PureKerosene and a read-only Model Swap Watch (research log) in Maintenance
 - **Languages:** English and Simplified Chinese (Menu Settings > Language), translated by [xuanwoa](https://github.com/xuanwoa)
 - **Addons:** other people's pages in the menu. Drop an addon's `.asi` next to `PureKerosene.asi` and it shows under
   **Addons**, switched on and off in Addon Settings, with every call guarded (see [Addons](#addons))
@@ -212,6 +212,8 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
 - Cash & Bank is for game build 1.0.2.1 only (it checks the build and switches itself off on any other). Pocket cash
   and BuckMe are held to the save's own limits, read from the game ($20,000 and $100,000 early in the story). Family
   Savings is shown, not changed. While you play as another model, money belongs to that model's own inventory. See [research/cash/NOTES.md](research/cash/NOTES.md).
+- Keep My Money & Weapons (EXP): while you're a model, its guns don't use up ammo yet (Jason's or Lucia's reserve is
+  left as it is; the wheel shows "+"). Don't save while you're a model: Restore Original Character first.
 - Jason's and Lucia's saved looks spawn a separate ped in that look; the story characters themselves aren't changed.
   Story characters the game hasn't loaded yet can't be spawned, and some can't be named from the game (Right
   renames them).
