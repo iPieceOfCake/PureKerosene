@@ -172,6 +172,12 @@ void dumpInventoryCode() {
     util::log("swap watch: game+12E22D0 (the reload's store check):");
     dumpCode(base, 0x12E22D0, 1, seen7);
     util::log("swap watch: refill code copied");
+    // The HUD's reserve: _GET_AMMO_IN_PED_WEAPON_FROM_GUID (handler game+4A81C40, ViceHook console `info`, 2026-12-11)
+    // answers clip + reserve for Jason but one clip more for a linked model: how it adds them up.
+    std::set<uint64_t> seen8;
+    util::log("swap watch: _GET_AMMO_IN_PED_WEAPON_FROM_GUID (handler game+4A81C40) and what it calls:");
+    dumpCode(base, 0x4A81C40, 3, seen8);
+    util::log("swap watch: HUD ammo code copied");
 }
 
 // One second after a swap: the controlled ped's handle entry (0x40), its script object (0x300) and the story
