@@ -1775,11 +1775,17 @@ void liveRows(ui::Menu& m) {
         m.toggle(i18n::tr("Stay Undressed"), &g_keep, i18n::tr("Keeps you undressed: clothes the game puts back are taken off again within half a "
                  "second. Switches itself off when you put something on or ask for the clothes back."),
                  [] { if (g_keep && game::exists(game::me())) snapshot(game::me()); keepToggled(); }).exp();
-    } else if (ok) {
-        g_liveKeep = stateOf(p).keep;
+    } else {
+        // Always listed: it acts on the page's ped at the moment you switch it (none yet: it says so).
+        g_liveKeep = ok && stateOf(p).keep;
         m.toggle(i18n::tr("Stay Undressed"), &g_liveKeep, i18n::tr("Keeps this ped undressed: clothes the game puts back are taken off again within half a "
                  "second, while the ped is around. Turning it on also takes everything off now."),
-                 [p] {
+                 [] {
+                     const Ped p = liveTarget();
+                     if (!alive(p)) {
+                         g_liveKeep = false;
+                         return util::notify("%s", i18n::tr("No ped on this page: spawn one, or use Select Nearest Ped").c_str());
+                     }
                      PedState& s = stateOf(p);
                      s.keep = g_liveKeep;
                      if (!s.keep) return util::notify(i18n::tr("Stay Undressed off for %s").c_str(), pedLabel(p).c_str());
