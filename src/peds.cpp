@@ -780,32 +780,48 @@ int buildMenu() {
             }
             for (const Character& c : kCharacters) {
                 const Character cc = c;
-                if (g_spawnHere && c.hash == 0x072B3FF4u) {  // Jason: a copy (his own body can't be lent out: the story needs it)
-                    const bool saved = wardrobe::storyLookModel("Jason") != 0;
-                    m.action("Jason", saved
-                                 ? "Spawns Jason next to you in his saved look (Right saves it again from Jason or a copy of him). "
-                                   "Delete Last / Delete All Spawned remove him."
-                                 : "Spawns a copy of Jason next to you, in everything he wears, body and face included. Jason has to "
-                                   "be loaded. Right: Save Look, from the selected ped (a Jason copy) or Jason himself: after that "
-                                   "this row spawns him in it any time.",
-                             [] {
-                          if (const uint64_t model = wardrobe::storyLookModel("Jason"))
-                              return spawnBeside(model, "Jason", [](const Ped& p) { wardrobe::dressStoryLook(p, "Jason"); });
-                          const Ped src = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(0x072B3FF4u));
+                // Jason and Lucia: spawned in their saved look (Right saves it, from the selected ped of their model, the
+                // character, or the last ped spawned). Unsaved: Jason is a copy of the loaded Jason (his own body can't be
+                // lent out: the story needs it), Lucia her model in its own look.
+                if (g_spawnHere && (c.hash == 0x072B3FF4u || c.hash == 0xD058819Fu)) {
+                    const bool jason = c.hash == 0x072B3FF4u;
+                    const std::string who = jason ? "Jason" : "Lucia";
+                    const uint32_t hash = c.hash;
+                    const uint64_t baseModel = jason ? 0xFBF1DAE41545B75Dull : 0x6B13B6B43F959856ull;
+                    const bool saved = wardrobe::storyLookModel(who) != 0;
+                    const std::string pron = jason ? "him" : "her";
+                    m.action(who, saved
+                                 ? "Spawns " + who + " next to you in the saved look (Right saves it again). Delete Last / Delete All "
+                                   "Spawned remove " + pron + "."
+                                 : jason ? std::string("Spawns a copy of Jason next to you, in everything he wears. Jason has to be loaded. "
+                                                       "Right: Save Look, from the selected ped (a Jason copy) or Jason himself: after "
+                                                       "that this row spawns him in it any time.")
+                                         : std::string("Spawns Lucia next to you in her model's own look. Right: Save Look, from the "
+                                                       "selected ped (a Lucia you spawned and dressed) or Lucia herself: after that "
+                                                       "this row spawns her in it."),
+                             [who, hash, baseModel, jason] {
+                          if (const uint64_t model = wardrobe::storyLookModel(who))
+                              return spawnBeside(model, who, [who](const Ped& p) { wardrobe::dressStoryLook(p, who); });
+                          if (!jason) return spawnBeside(baseModel, who);
+                          const Ped src = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(hash));
                           if (!game::exists(src)) return util::notify("Jason isn't loaded right now: play as him, or go where he is");
-                          spawnBeside(game::modelOf(src), "Jason", [src](const Ped& p) { wardrobe::dressLikePed(p, src, "Jason"); });
+                          spawnBeside(game::modelOf(src), who, [src](const Ped& p) { wardrobe::dressLikePed(p, src, "Jason"); });
                       })
-                        .right([] {
-                            jobs::post("Saving Jason's look", [] {
-                                const Ped real = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(0x072B3FF4u));
-                                const uint64_t jm = game::exists(real) ? game::modelOf(real) : 0x6B13B6B43F959856ull;
-                                Ped src = npc::selected();  // the Jason copy you spawned (spawning selects it)
-                                if (!game::exists(src) || game::modelOf(src) != jm) src = real;
-                                if (!game::exists(src) || game::modelOf(src) != jm) src = g_last;
-                                if (!game::exists(src) || game::modelOf(src) != jm)
-                                    return util::notify("No Jason to save from: select your Jason copy in NPC Inspector, or be near Jason");
+                        .right([who, hash, baseModel] {
+                            jobs::post(("Saving " + who + "'s look").c_str(), [who, hash, baseModel] {
+                                const Ped real = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(hash));
+                                auto fits = [&](const Ped& q) {
+                                    if (!game::exists(q)) return false;
+                                    const uint64_t k = game::modelOf(q);
+                                    return k == baseModel || (game::exists(real) && k == game::modelOf(real));
+                                };
+                                Ped src = npc::selected();  // the copy you spawned (spawning selects it)
+                                if (!fits(src)) src = real;
+                                if (!fits(src)) src = g_last;
+                                if (!fits(src))
+                                    return util::notify("No %s to save from: select one in NPC Inspector, or be near %s", who.c_str(), who.c_str());
                                 std::string what;
-                                wardrobe::saveStoryLook(src, "Jason", &what);
+                                wardrobe::saveStoryLook(src, who, &what);
                                 util::notify("%s", what.c_str());
                                 ui::refresh();
                             });
@@ -813,7 +829,6 @@ int buildMenu() {
                         .exp();
                     continue;
                 }
-                if (g_spawnHere && c.hash == 0xD058819Fu) continue;  // Lucia: not listed here
                 if (g_spawnHere)
                     m.action(charName(c), "Spawn this story character next to you (only while the game has the character "
                              "loaded). An Unknown Character gets its name the first time the game has them loaded. Delete Last "
@@ -863,11 +878,12 @@ int buildMenu() {
         // Model Changer > Player & Protagonists: the two Lucia models aren't listed (Become Lucia is), nor Jason's model
         // (Become Jason is). Ped Spawner: Jason's model row neither (the Jason row above spawns him dressed)
         if (cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty()) {
-            bool jasonRowSeen = false;  // the Jason row made above comes first: keep it, drop the model row after it
+            bool jasonRowSeen = false, luciaRowSeen = false;  // the Jason row made above comes first: keep it, drop the model row after it
             m.items.erase(std::remove_if(m.items.begin(), m.items.end(), [&](const ui::Item& it) {
                               if (it.label == "Jason" && g_spawnHere && !jasonRowSeen) { jasonRowSeen = true; return false; }
-                              if (it.label == "Jason") return true;
-                              return !g_spawnHere && (it.label == "Lucia" || it.label == "Lucia with Armored Outfit");
+                              if (it.label == "Lucia" && g_spawnHere && !luciaRowSeen) { luciaRowSeen = true; return false; }
+                              if (it.label == "Jason" || it.label == "Lucia") return true;
+                              return !g_spawnHere && it.label == "Lucia with Armored Outfit";
                           }), m.items.end());
         }
         // Ped Spawner > Player & Protagonists: Jason, Lucia and Lucia with Armored Outfit first, under the search row

@@ -2670,7 +2670,7 @@ bool saveStoryLook(const Ped& p, const std::string& who, std::string* what) {
         return false;
     }
     util::log("saved story look %s: from %s (%s): look %d, %zu pieces", who.c_str(), pedLabel(p).c_str(), modelId(p).c_str(), o.look, o.keys.size());
-    *what = util::fmt(i18n::tr("%s's look saved: the %s row spawns him in it now").c_str(), who.c_str(), who.c_str());
+    *what = util::fmt(i18n::tr("%s's look saved: the %s row spawns %s in it now").c_str(), who.c_str(), who.c_str(), who == "Lucia" ? "her" : "him");
     return true;
 }
 uint64_t storyLookModel(const std::string& who) {
