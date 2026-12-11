@@ -14,6 +14,19 @@ inside the game's DX12 frame, friendly names for every ped, the story characters
 and Lucia, Model Changer on Home, Time and Weather pages of their own, Cash & Bank through the game's own payments, and
 our own ViceHook build. Tested on Vodka (the main runner from 2026-12-11) and larp.
 
+Batch 4 (2026-12-11, tested on Vodka)
+- **Cash & Bank: the save's own limits, read live.** Menyoo DX12's notes say the cash limits change by chapter, so the
+  fixed $20,000 / $1,000,000 are now only fallbacks. Pocket cash and BuckMe limits come from the game's limits table
+  (BuckMe's is the "Limit" the BuckMe app shows: $100K early in the story). **Limits** submenu first on the page;
+  Pocket Cash, BuckMe Checking and Total Net Cash show "balance / limit"; adds fill an account up to its limit and no
+  further; Repair Overflowed Cash Caps never cuts below the live limits (and leaves an account alone if its limit
+  can't be read). The whole limits table is logged when it changes, so a later chapter shows which values grow.
+- **Pad combo guard under Vodka.** Vodka loads SDL3.dll itself, so the guard found only XInput and RB + Left took
+  cover again. The guard now hooks SDL's pad functions inside SDL3.dll, on top of ViceHook's own hook, so ViceHook (and
+  the menu) still see the real buttons.
+- **Mute Game Input under Vodka:** while muted, the real SDL calls are still made (ViceHook reads the pad from them);
+  skipping them made the menu lose the pad and close itself when opened and closed quickly.
+
 From Kerosene 0.10.1 (cfaa421, cherry-picked)
 - Vodka support (a key layer of its own: F4 / F3 / F2 / F11 / F12), Play as Nearest NPC and Copy Nearest NPC, Saved
   NPCs, Saved Character Looks, Select Nearest Ped, Unlimited Focus and Refill Focus, No Key Needed, Unlock (No Key),

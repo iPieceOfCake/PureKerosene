@@ -66,9 +66,10 @@ is for the same build only; reloading across two builds can crash).
 - **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, invisibility, wanted level
   with six stars and a lock, Criminal Profile, Relationship, Unlimited Focus, Noclip, First Person (even in vehicles),
   Buffs & Full Restore, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
-- **Cash & Bank:** live Pocket Cash, BuckMe Checking, Total Net Cash and Family Savings; add and remove by account
-  through the game's own payments (cash sound, HUD and BuckMe notice), held under the game's limits and never below
-  $0; Repair Overflowed Cash Caps
+- **Cash & Bank:** live Pocket Cash, BuckMe Checking and Total Net Cash, each as "balance / limit" with the save's own
+  limits read from the game (a Limits page of their own), and Family Savings; add and remove by account through the
+  game's own payments (cash sound, HUD and BuckMe notice), filling up to the limit and never below $0; Repair
+  Overflowed Cash Caps, which never cuts below the save's limits
 - **Vehicles:** No Key Needed, Unlock (No Key), Refuel, Infinite Fuel, Infinite Boost
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
@@ -108,7 +109,7 @@ Every Kerosene feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.
 - **Peds:** friendly names everywhere (lists, NPC Inspector, ESP, Wardrobe); the story characters and saved looks for
   Jason and Lucia above; NPC Inspector and Animations reworked as above.
 - **Pads:** the menu's pad combo is hidden from the game while you press it (RB + d-pad used to also take cover or
-  work the blinker), and L3 + R3 is gone from the choices.
+  work the blinker), under larp and under Vodka (which loads SDL itself), and L3 + R3 is gone from the choices.
 - **Zig build:** clothing for peds, Character Looks, Body Shape, carry, First Person, Relationship and vehicle mods
   were compiled only by MSVC; they now work in the Zig build too.
 - **Hidden, kept in the code:** Locations > Accuracy, the ped Clothing Note, and Model Changer's Model Check.
@@ -209,8 +210,8 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
   and the game can dress an ambient ped again when it reloads it.
 - Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD.
 - Cash & Bank is for game build 1.0.2.1 only (it checks the build and switches itself off on any other). Pocket cash
-  is held to $20,000; one BuckMe add is held to the save's own limit, read live, $1,000,000 at most. Family Savings
-  is shown, not changed. See [research/cash/NOTES.md](research/cash/NOTES.md).
+  and BuckMe are held to the save's own limits, read from the game ($20,000 and $100,000 early in the story). Family
+  Savings is shown, not changed. While you play as another model, money belongs to that model's own inventory. See [research/cash/NOTES.md](research/cash/NOTES.md).
 - Jason's and Lucia's saved looks spawn a separate ped in that look; the story characters themselves aren't changed.
   Story characters the game hasn't loaded yet can't be spawned, and some can't be named from the game (Right
   renames them).
