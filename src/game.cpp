@@ -240,6 +240,20 @@ static uint32_t currentWeaponOf(const Ped& p) {
     vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, out, 0, FALSE);  // GET_CURRENT_PED_WEAPON(ped, Hash*, int, bool)
     return uint32_t(out[0]);
 }
+// Bare hands before control moves, and a moment for the game to put the clip back into the inventory. Otherwise the gun
+// in the hand still holds its clip while the next ped's gun is made from the inventory: a full clip on top of the whole
+// total, the loaded rounds counted twice (in game, 2026-12-11: Jason 29/42 became 30/71 on the model). Menyoo's swap
+// leaves the model unarmed too.
+static void holster(const Ped& p) {
+    if (!exists(p)) return;
+    const uint32_t unarmed = uint32_t(WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(p));
+    const uint32_t held = currentWeaponOf(p);
+    if (!unarmed || !held || held == unarmed) return;
+    WEAPON::SET_CURRENT_PED_WEAPON(p, unarmed, TRUE, 0, FALSE, FALSE, 0);
+    for (int i = 0; i < 10 && currentWeaponOf(p) != unarmed; ++i) WAIT(50);
+    WAIT(250);
+    util::log("inventory link: holstered %08X before the switch", held);
+}
 // After the link the model's weapons still name its old owner (their ammo store's holder), so the wheel shows the clip
 // and "+" instead of the reserve (in game, 2026-12-11: "30 +", Menyoo "30 77"). Unarmed, then the weapon again, so
 // the game equips it anew from the story character's inventory.
@@ -525,7 +539,7 @@ static bool setPlayerModelImpl(uint64_t k) {
     // A model you were gives its own inventory owner back BEFORE control moves: the game gives the ped that stops being
     // the player a new object of its own, so afterwards the entry no longer holds the story character's (in game,
     // 2026-12-11: the entry held a third object and nothing could be put back).
-    const uint32_t heldWeapon = currentWeaponOf(cur);
+    holster(cur);  // the clip goes back into the inventory first, or the model's gun counts it twice (see holster)
     unlinkFor(cur);
     if (!takeControl(np)) {
         util::log("model change: control didn't move to the new ped");
@@ -569,7 +583,7 @@ static bool setPlayerModelImpl(uint64_t k) {
             g_inv = l, g_invModel = np, g_invChar = ch;
             util::log("inventory link: made for %s (persistent character %08X, inventory %08X)", who, ch, (unsigned)inv);
             util::notify("Using %s's money & weapons", who);
-            reequip(np, heldWeapon);
+            // the model starts with bare hands, as with Menyoo: a gun picked from the wheel is equipped from the inventory
         }
         if (!g_inv.entry || g_invModel != np) util::log("model change: the model keeps its own inventory (the link wasn't made)");
     }
@@ -606,6 +620,7 @@ static bool restoreOriginalImpl() {
     const float h = heading(cur);
     const Vehicle veh = PED::GET_VEHICLE_PED_IS_USING(cur, FALSE);
     const int seat = seatOf(cur, veh);
+    holster(cur);    // the model's clip back into the shared inventory before the link goes
     unlinkFor(cur);  // the model's own inventory owner back before control moves (see setPlayerModelImpl)
     hide(g_original, false);
     teleport(g_original, pos);
