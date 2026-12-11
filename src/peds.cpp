@@ -22,7 +22,7 @@
 namespace peds {
 namespace {
 int g_changerMenu = -1;  // Model Changer (on Home since batch 2)
-int g_catMenu = -1, g_searchMenu = -1, g_charMenu = -1, g_spawnMenu = -1, g_animalMenu = -1, g_animalCtlMenu = -1;
+int g_catMenu = -1, g_searchMenu = -1, g_spawnMenu = -1, g_animalMenu = -1, g_animalCtlMenu = -1;
 int g_cat = 0;
 // Animals (0.10.0): their categories in peds.txt are "Animals/<class>/<habitat>"; the Animals page groups them by class
 // (Mammals, Birds, Reptiles, Fish, Amphibians, Crustaceans & Insects) and by habitat (Land, Water, Sky). A page of
@@ -51,10 +51,10 @@ const Character kCharacters[] = {
     {0x507456D5u, nullptr}, {0x72516FA9u, nullptr},
 };
 // Who they are, learned in game (2026-12-10): the hashes above that no public name matches (tried every name in the ped
-// list and every string in the game's code) are named from the model the game spawns for them, with their gender,
+// list and every string in the game's code) are named from the model the game spawns for them,
 // the first time the game has them loaded (when you spawn them, or open Story Characters while they're around).
 // Kept in PureKerosene\story_characters.ini (HASH=Name|M/F).
-struct Learned { std::string name; char gender = 0; };
+struct Learned { std::string name; };
 std::map<uint32_t, Learned> g_learned;
 bool g_learnedRead = false;
 std::wstring learnedPath() { return util::dataDir() + L"story_characters.ini"; }
@@ -67,12 +67,12 @@ void readLearned() {
         const uint32_t h = uint32_t(strtoul(l.substr(0, l.find('=')).c_str(), nullptr, 16));
         const std::vector<std::string> v = util::split(l.substr(l.find('=') + 1), '|');
         if (!h || v.empty()) continue;
-        g_learned[h] = Learned{util::trim(v[0]), v.size() > 1 && !v[1].empty() ? char(toupper(v[1][0])) : char(0)};
+        g_learned[h] = Learned{util::trim(v[0])};
     }
 }
 void saveLearned() {
-    std::string out = "# " PUREKEROSENE_NAME ": story characters named in game (hash = name | M or F). Written by the menu.\n";
-    for (const auto& kv : g_learned) out += util::fmt("%08X=%s|%c\n", kv.first, kv.second.name.c_str(), kv.second.gender ? kv.second.gender : '?');
+    std::string out = "# " PUREKEROSENE_NAME ": story characters named in game (hash = name). Written by the menu.\n";
+    for (const auto& kv : g_learned) out += util::fmt("%08X=%s\n", kv.first, kv.second.name.c_str());
     util::writeFile(learnedPath(), out);
 }
 // dj_bd -> DJ BD, dj_tipdollaz -> DJ Tip Dollaz
@@ -92,25 +92,18 @@ std::string charName(const Character& c) {
     if (it != g_learned.end() && !it->second.name.empty()) return it->second.name;
     return util::fmt("Unknown Character (0x%08X)", c.hash);
 }
-const char* charGender(const Character& c) {
-    readLearned();
-    auto it = g_learned.find(c.hash);
-    const char g = it != g_learned.end() ? it->second.gender : 0;
-    return g == 'M' ? "Man" : g == 'F' ? "Woman" : "";
-}
-// Learn a character's name and gender from the ped the game has for them.
+// Learn a character's name from the ped the game has for them.
 void learn(const Character& c, const Ped& p) {
     if (!game::exists(p)) return;
     readLearned();
     Learned l;
     const models::Model* m = models::find(models::PEDS, game::modelOf(p));
     l.name = c.name ? tidyName(c.name) : m ? models::label(*m) : util::fmt("Unknown Character (0x%08X)", c.hash);
-    l.gender = PED::IS_PED_HUMAN(p) ? (PED::IS_PED_MALE(p) ? 'M' : 'F') : 0;
     Learned& cur = g_learned[c.hash];
-    if (cur.name == l.name && cur.gender == l.gender) return;
+    if (cur.name == l.name) return;
     cur = l;
     saveLearned();
-    util::log("story character %08X: %s (%c)", c.hash, l.name.c_str(), l.gender ? l.gender : '?');
+    util::log("story character %08X: %s", c.hash, l.name.c_str());
 }
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
@@ -587,7 +580,6 @@ int buildMenu() {
     g_spawnMenu = ui::create("Ped Spawner", "ped_spawner");
     g_catMenu = ui::create("Category", "ped_category");
     g_searchMenu = ui::create("Search Peds", "ped_search");
-    g_charMenu = ui::create("Story Characters", "story_characters");
     g_animalMenu = ui::create("Animals", "ped_animals");
     g_animalCtlMenu = ui::create("Animal Controls", "animal_controls");
     buildSavedNpcs();
@@ -595,7 +587,6 @@ int buildMenu() {
 
     ui::get(id)
         .link("Ped Spawner", g_spawnMenu, "Spawn any ped in front of you: every category in the list, from story characters to animals.")
-        .link("Story Characters", g_charMenu, "Jason, Lucia and the other persistent story characters.")
         .link("Saved NPCs", g_savedNpcsMenu, util::fmt("Save the person you face with their exact outfit, then spawn them again or "
               "become them whenever you like. %d slots, kept between game sessions.", wardrobe::kSavedNpcs))
         .val([] { return util::fmt("%d / %d", savedNpcCount(), wardrobe::kSavedNpcs); })
@@ -744,21 +735,45 @@ int buildMenu() {
         m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
         m.action("Search in " + m.title, "Filter this category by name.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
-        // Model Changer > Player & Protagonists: Become each story character first (moved from Story Characters)
-        if (!g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty())
+        // Player & Protagonists: the story characters first (moved from Story Characters): Spawn them in Ped Spawner,
+        // Become them in Model Changer. Unknown ones are named from their model the first time the game has them loaded.
+        if (cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty()) {
+            for (const Character& c : kCharacters) {  // the ones the game has around now
+                const Ped p = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(c.hash));
+                if (game::exists(p)) learn(c, p);
+            }
             for (const Character& c : kCharacters) {
                 const Character cc = c;
-                const std::string nm = charName(c);
-                m.action("Become " + nm, "Switch your model to this story character's model (while the game has the character loaded).", [cc, nm] {
-                      jobs::post(("Becoming " + nm).c_str(), [cc, nm] {
-                          Ped p = characterPed(cc);
-                          uint64_t key = game::exists(p) ? game::modelOf(p) : 0;
-                          if (!key) return util::notify("%s isn't available at this point of the story", nm.c_str());
-                          if (game::setPlayerModel(key)) becameNote(nm);
-                          else util::notify("The game didn't switch to %s", nm.c_str());
-                      });
-                  }).exp();
+                if (g_spawnHere)
+                    m.action("Spawn " + charName(c), "Spawn this story character next to you (only while the game has the character "
+                             "loaded). An Unknown Character gets its name the first time the game has them loaded.", [cc] {
+                          const std::string nm = charName(cc);
+                          jobs::post(("Spawning " + nm).c_str(), [cc, nm] {
+                              Ped p = characterPed(cc);
+                              if (!game::exists(p)) return util::notify("%s isn't available at this point of the story", nm.c_str());
+                              learn(cc, p);
+                              game::teleport(p, game::offset(game::me(), 0.f, 2.5f, 0.f));
+                              util::notify("%s is here", charName(cc).c_str());
+                              ui::refresh();
+                          });
+                      }).exp();
+                else
+                    m.action("Become " + charName(c), "Switch your model to this story character's model (while the game has the "
+                             "character loaded). An Unknown Character gets its name the first time the game has them loaded.", [cc] {
+                          const std::string nm = charName(cc);
+                          jobs::post(("Becoming " + nm).c_str(), [cc, nm] {
+                              Ped p = characterPed(cc);
+                              uint64_t key = game::exists(p) ? game::modelOf(p) : 0;
+                              if (!key) return util::notify("%s isn't available at this point of the story", nm.c_str());
+                              learn(cc, p);
+                              const std::string now = charName(cc);
+                              if (game::setPlayerModel(key)) becameNote(now);
+                              else util::notify("The game didn't switch to %s", now.c_str());
+                              ui::refresh();
+                          });
+                      }).exp();
             }
+        }
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
     };
     // Animals: by class, by habitat, all of them, and the controls for playing as one.
@@ -803,32 +818,6 @@ int buildMenu() {
         std::vector<int> all(models::list(models::PEDS).size());
         for (size_t i = 0; i < all.size(); ++i) all[i] = int(i);
         addModelItems(m, all, m.filter);
-    };
-
-    ui::get(g_charMenu).rebuild = [](ui::Menu& ch) {
-        for (const Character& c : kCharacters) {  // the ones the game has around now: named from their model
-            const Ped p = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(c.hash));
-            if (game::exists(p)) learn(c, p);
-        }
-        for (const Character& c : kCharacters) {
-            const Character cc = c;
-            const std::string nm = charName(c);
-            const std::string g = charGender(c);
-            ch.action("Spawn " + nm, "Spawn this story character next to you (only while the game has the character loaded). A character "
-                      "shown as Unknown gets its name and gender the first time the game has them loaded.", [cc] {
-                  const std::string nm = charName(cc);
-                  jobs::post(("Spawning " + nm).c_str(), [cc, nm] {
-                      Ped p = characterPed(cc);
-                      if (!game::exists(p)) return util::notify("%s isn't available at this point of the story", nm.c_str());
-                      learn(cc, p);
-                      game::teleport(p, game::offset(game::me(), 0.f, 2.5f, 0.f));
-                      util::notify("%s is here", charName(cc).c_str());
-                      ui::refresh();
-                  });
-              })
-                .val([g] { return g; })
-                .exp();
-        }
     };
 
     return id;
