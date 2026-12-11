@@ -633,7 +633,7 @@ int buildMenu() {
                 util::notify(game::restoreOriginal() ? "You're yourself again" : "Couldn't switch back (ViceHook.log)");
             });
         });
-    // Current Model is added last, under Animations (main.cpp), so it sits at the bottom of Peds.
+    // Current Model is added in main.cpp, as the first row of Peds.
 
     // Search All Peds and the categories (Ped Spawner and Model Changer); the Show Rejected / Model Check rows are
     // modelRows, which each page puts where it wants them.

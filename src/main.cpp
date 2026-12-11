@@ -38,7 +38,11 @@ void buildMenus() {
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on the ped selected in NPC Inspector, the nearest ped "
                        "or everyone nearby.", [] { anims::targetSelectedPed(); });
     npc::addScenarioRow(pedM);  // Scenario, under Animations
-    ui::get(pedM).info("Current Model", "The model you're playing as.", [] { return peds::pedName(game::me()); });
+    {   // Peds > Current Model, first row
+        ui::Menu& pm = ui::get(pedM);
+        pm.info("Current Model", "The model you're playing as.", [] { return peds::pedName(game::me()); });
+        std::rotate(pm.items.begin(), pm.items.end() - 1, pm.items.end());
+    }
     ui::get(home)
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
