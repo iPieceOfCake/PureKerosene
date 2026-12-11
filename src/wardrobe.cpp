@@ -1442,6 +1442,18 @@ void dressPedIn(const Ped p, const std::string who, const Outfit o, const std::s
     snapshot(p);
     std::vector<metaped::Component> before, after;
     metaped::look(p, &before, nullptr);
+    // a catalog piece already on before the look (left from earlier clothes) comes off after it only when the look's
+    // learned pieces say it isn't part of it; unknown: kept (a story model's looks are catalog pieces: Jason's are)
+    std::vector<uint32_t> onBefore, lookSig;
+    bool sigKnown = false;
+    if (o.look >= 0) {
+        for (const Piece& q : piecesOn(p)) onBefore.push_back(q.item);
+        const auto m = g_lookItems.find(game::modelOf(p));
+        if (m != g_lookItems.end()) {
+            const auto l = m->second.find(o.look);
+            if (l != m->second.end()) lookSig = l->second, sigKnown = true;
+        }
+    }
     if (o.look >= 0) {
         std::string why;
         const looks::Result r = looks::wear(p, o.look, &why);
@@ -1470,7 +1482,11 @@ void dressPedIn(const Ped p, const std::string who, const Outfit o, const std::s
     // a model's own look) stays only if the outfit has it
     if (o.look >= 0)
         for (const Piece& q : now)
-            if (std::find(o.minus.begin(), o.minus.end(), q.item) == o.minus.end() && !catalog(q.item)) target.push_back(q.item);
+            if (std::find(o.minus.begin(), o.minus.end(), q.item) == o.minus.end()) {
+                const bool leftover = catalog(q.item) && sigKnown && std::find(onBefore.begin(), onBefore.end(), q.item) != onBefore.end() &&
+                                      !std::binary_search(lookSig.begin(), lookSig.end(), q.item);
+                if (!leftover) target.push_back(q.item);
+            }
     for (const metaped::PieceKey& k : mine) target.push_back(uint32_t(k.lo));
     auto wanted = [&](uint32_t item) { return std::find(target.begin(), target.end(), item) != target.end(); };
     std::vector<uint32_t> cats;
