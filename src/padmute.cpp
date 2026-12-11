@@ -91,10 +91,13 @@ void* orig(void* ours) {
     return nullptr;
 }
 
+// While muted the real function is still called and its answer dropped: ViceHook reads the pads from these very calls
+// (its own hook under ours), so skipping them made it lose the pad after a second ("the layer stopped reading it"), and
+// the menu saw the combo go up and down again (2026-12-11, Vodka: the menu closed itself when opened quickly).
 bool __cdecl myButton(void* g, int b) {
     auto f = (GetBtn)orig((void*)&myButton);
-    if (g_mute) return false;
     if (!f) return false;
+    if (g_mute) { f(g, b); return false; }
     if (g_guard && g_holdBtn >= 0 && (b == g_holdBtn || b == g_pressBtn)) {
         bool sh, sp;
         filter(g_sdl, f(g, g_holdBtn), f(g, g_pressBtn), &sh, &sp);
@@ -102,10 +105,10 @@ bool __cdecl myButton(void* g, int b) {
     }
     return f(g, b);
 }
-short __cdecl myAxis(void* g, int a) { auto f = (GetAxis)orig((void*)&myAxis); return g_mute ? 0 : (f ? f(g, a) : 0); }
-bool __cdecl myJoyButton(void* g, int b) { auto f = (GetBtn)orig((void*)&myJoyButton); return g_mute ? false : (f ? f(g, b) : false); }
-short __cdecl myJoyAxis(void* g, int a) { auto f = (GetAxis)orig((void*)&myJoyAxis); return g_mute ? 0 : (f ? f(g, a) : 0); }
-unsigned char __cdecl myJoyHat(void* g, int h) { auto f = (GetHat)orig((void*)&myJoyHat); return g_mute ? 0 : (f ? f(g, h) : 0); }
+short __cdecl myAxis(void* g, int a) { auto f = (GetAxis)orig((void*)&myAxis); const short v = f ? f(g, a) : 0; return g_mute ? 0 : v; }
+bool __cdecl myJoyButton(void* g, int b) { auto f = (GetBtn)orig((void*)&myJoyButton); const bool v = f ? f(g, b) : false; return g_mute ? false : v; }
+short __cdecl myJoyAxis(void* g, int a) { auto f = (GetAxis)orig((void*)&myJoyAxis); const short v = f ? f(g, a) : 0; return g_mute ? 0 : v; }
+unsigned char __cdecl myJoyHat(void* g, int h) { auto f = (GetHat)orig((void*)&myJoyHat); const unsigned char v = f ? f(g, h) : 0; return g_mute ? 0 : v; }
 DWORD WINAPI myXState(DWORD i, void* st) {
     auto f = (XGetState)orig((void*)&myXState);
     const DWORD r = f ? f(i, st) : ERROR_DEVICE_NOT_CONNECTED;
