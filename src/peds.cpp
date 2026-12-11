@@ -17,6 +17,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <map>
 
 namespace peds {
 namespace {
@@ -49,7 +50,68 @@ const Character kCharacters[] = {
     {0xD22B5422u, nullptr}, {0x032E1164u, nullptr}, {0x187E483Au, nullptr}, {0x275465E6u, nullptr},
     {0x507456D5u, nullptr}, {0x72516FA9u, nullptr},
 };
-std::string charName(const Character& c) { return c.name ? i18n::name("category", c.name, c.name) : util::fmt("Character 0x%08X", c.hash); }
+// Who they are, learned in game (2026-12-10): the hashes above that no public name matches (tried every name in the ped
+// list and every string in the game's code) are named from the model the game spawns for them, with their gender,
+// the first time the game has them loaded (when you spawn them, or open Story Characters while they're around).
+// Kept in PureKerosene\story_characters.ini (HASH=Name|M/F).
+struct Learned { std::string name; char gender = 0; };
+std::map<uint32_t, Learned> g_learned;
+bool g_learnedRead = false;
+std::wstring learnedPath() { return util::dataDir() + L"story_characters.ini"; }
+void readLearned() {
+    if (g_learnedRead) return;
+    g_learnedRead = true;
+    for (const std::string& raw : util::readLines(learnedPath())) {
+        const std::string l = util::trim(raw);
+        if (l.empty() || l[0] == '#' || l.find('=') == std::string::npos) continue;
+        const uint32_t h = uint32_t(strtoul(l.substr(0, l.find('=')).c_str(), nullptr, 16));
+        const std::vector<std::string> v = util::split(l.substr(l.find('=') + 1), '|');
+        if (!h || v.empty()) continue;
+        g_learned[h] = Learned{util::trim(v[0]), v.size() > 1 && !v[1].empty() ? char(toupper(v[1][0])) : char(0)};
+    }
+}
+void saveLearned() {
+    std::string out = "# " PUREKEROSENE_NAME ": story characters named in game (hash = name | M or F). Written by the menu.\n";
+    for (const auto& kv : g_learned) out += util::fmt("%08X=%s|%c\n", kv.first, kv.second.name.c_str(), kv.second.gender ? kv.second.gender : '?');
+    util::writeFile(learnedPath(), out);
+}
+// dj_bd -> DJ BD, dj_tipdollaz -> DJ Tip Dollaz
+std::string tidyName(const std::string& raw) {
+    std::string out;
+    for (const std::string& w : util::split(raw, '_')) {
+        if (w.empty()) continue;
+        std::string t = w == "dj" ? "DJ" : w == "tipdollaz" ? "Tip Dollaz" : w.size() <= 2 ? util::upper(w) : std::string(1, char(toupper(w[0]))) + w.substr(1);
+        out += (out.empty() ? "" : " ") + t;
+    }
+    return out;
+}
+std::string charName(const Character& c) {
+    readLearned();
+    if (c.name) return i18n::name("category", c.name, tidyName(c.name));
+    auto it = g_learned.find(c.hash);
+    if (it != g_learned.end() && !it->second.name.empty()) return it->second.name;
+    return util::fmt("Unknown Character (0x%08X)", c.hash);
+}
+const char* charGender(const Character& c) {
+    readLearned();
+    auto it = g_learned.find(c.hash);
+    const char g = it != g_learned.end() ? it->second.gender : 0;
+    return g == 'M' ? "Man" : g == 'F' ? "Woman" : "";
+}
+// Learn a character's name and gender from the ped the game has for them.
+void learn(const Character& c, const Ped& p) {
+    if (!game::exists(p)) return;
+    readLearned();
+    Learned l;
+    const models::Model* m = models::find(models::PEDS, game::modelOf(p));
+    l.name = c.name ? tidyName(c.name) : m ? models::label(*m) : util::fmt("Unknown Character (0x%08X)", c.hash);
+    l.gender = PED::IS_PED_HUMAN(p) ? (PED::IS_PED_MALE(p) ? 'M' : 'F') : 0;
+    Learned& cur = g_learned[c.hash];
+    if (cur.name == l.name && cur.gender == l.gender) return;
+    cur = l;
+    saveLearned();
+    util::log("story character %08X: %s (%c)", c.hash, l.name.c_str(), l.gender ? l.gender : '?');
+}
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 
@@ -743,20 +805,31 @@ int buildMenu() {
         addModelItems(m, all, m.filter);
     };
 
-    ui::Menu& ch = ui::get(g_charMenu);
-    for (const Character& c : kCharacters) {
-        const Character cc = c;
-        const std::string nm = charName(c);
-        ch.action("Spawn " + nm, "Spawn this story character next to you (only while the game has the character loaded).", [cc, nm] {
-              jobs::post(("Spawning " + nm).c_str(), [cc, nm] {
-                  Ped p = characterPed(cc);
-                  if (!game::exists(p)) return util::notify("%s isn't available at this point of the story", nm.c_str());
-                  game::teleport(p, game::offset(game::me(), 0.f, 2.5f, 0.f));
-                  util::notify("%s is here", nm.c_str());
-              });
-          }).exp();
-
-    }
+    ui::get(g_charMenu).rebuild = [](ui::Menu& ch) {
+        for (const Character& c : kCharacters) {  // the ones the game has around now: named from their model
+            const Ped p = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(c.hash));
+            if (game::exists(p)) learn(c, p);
+        }
+        for (const Character& c : kCharacters) {
+            const Character cc = c;
+            const std::string nm = charName(c);
+            const std::string g = charGender(c);
+            ch.action("Spawn " + nm, "Spawn this story character next to you (only while the game has the character loaded). A character "
+                      "shown as Unknown gets its name and gender the first time the game has them loaded.", [cc] {
+                  const std::string nm = charName(cc);
+                  jobs::post(("Spawning " + nm).c_str(), [cc, nm] {
+                      Ped p = characterPed(cc);
+                      if (!game::exists(p)) return util::notify("%s isn't available at this point of the story", nm.c_str());
+                      learn(cc, p);
+                      game::teleport(p, game::offset(game::me(), 0.f, 2.5f, 0.f));
+                      util::notify("%s is here", charName(cc).c_str());
+                      ui::refresh();
+                  });
+              })
+                .val([g] { return g; })
+                .exp();
+        }
+    };
 
     return id;
 }
