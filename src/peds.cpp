@@ -54,7 +54,7 @@ const Character kCharacters[] = {
 // list and every string in the game's code) are named from the model the game spawns for them,
 // the first time the game has them loaded (when you spawn them, or open Story Characters while they're around).
 // Kept in PureKerosene\story_characters.ini (HASH=Name|M/F).
-struct Learned { std::string name; };
+struct Learned { std::string name; bool user = false; };  // user: named by you (Rename), never replaced
 // The name without the list's "(Woman)" / "(Young Man, Casual)" part: Restaurant Staff Ice Cream.
 std::string plainName(std::string n) {
     n = util::trim(n);
@@ -74,12 +74,12 @@ void readLearned() {
         const uint32_t h = uint32_t(strtoul(l.substr(0, l.find('=')).c_str(), nullptr, 16));
         const std::vector<std::string> v = util::split(l.substr(l.find('=') + 1), '|');
         if (!h || v.empty()) continue;
-        g_learned[h] = Learned{plainName(v[0])};
+        g_learned[h] = Learned{plainName(v[0]), v.size() > 1 && util::trim(v[1]) == "user"};
     }
 }
 void saveLearned() {
-    std::string out = "# " PUREKEROSENE_NAME ": story characters named in game (hash = name). Written by the menu.\n";
-    for (const auto& kv : g_learned) out += util::fmt("%08X=%s\n", kv.first, kv.second.name.c_str());
+    std::string out = "# " PUREKEROSENE_NAME ": story characters named in game (hash = name; |user: a name you gave). Written by the menu.\n";
+    for (const auto& kv : g_learned) out += util::fmt("%08X=%s%s\n", kv.first, kv.second.name.c_str(), kv.second.user ? "|user" : "");
     util::writeFile(learnedPath(), out);
 }
 // dj_bd -> DJ BD, dj_tipdollaz -> DJ Tip Dollaz
@@ -99,6 +99,19 @@ std::string charName(const Character& c) {
     if (it != g_learned.end() && !it->second.name.empty()) return it->second.name;
     return util::fmt("Unknown Character (0x%08X)", c.hash);
 }
+// Rename (Right on a story character in Player & Protagonists): your name for them, kept for good.
+void renameCharacter(const Character& c) {
+    const Character cc = c;
+    ui::textInput("Name this character:", charName(c).rfind("Unknown Character", 0) == 0 ? std::string() : charName(c),
+                  [cc](const std::string& typed) {
+                      const std::string n = util::trim(typed);
+                      readLearned();
+                      if (n.empty()) g_learned.erase(cc.hash);  // empty: back to the game's name
+                      else g_learned[cc.hash] = Learned{n, true};
+                      saveLearned();
+                      ui::refresh();
+                  });
+}
 // Learn a character's name from the ped the game has for them.
 void learn(const Character& c, const Ped& p) {
     if (!game::exists(p)) return;
@@ -117,7 +130,7 @@ void learn(const Character& c, const Ped& p) {
     }
     l.name = c.name ? tidyName(c.name) : plainName(models::label(*m));
     Learned& cur = g_learned[c.hash];
-    if (cur.name == l.name) return;
+    if (cur.user || cur.name == l.name) return;  // a name you gave stays
     cur = l;
     saveLearned();
     util::log("story character %08X: %s", c.hash, l.name.c_str());
@@ -797,7 +810,9 @@ int buildMenu() {
                               util::notify("%s is here", g_lastName.c_str());
                               ui::refresh();
                           });
-                      }).exp();
+                      })
+                        .right([cc] { renameCharacter(cc); }, "Rename")
+                        .exp();
                 else
                     m.action("Become " + charName(c), "Switch your model to this story character's model (while the game has the "
                              "character loaded). An Unknown Character gets its name the first time the game has them loaded.", [cc] {
@@ -812,7 +827,9 @@ int buildMenu() {
                               else util::notify("The game didn't switch to %s", now.c_str());
                               ui::refresh();
                           });
-                      }).exp();
+                      })
+                        .right([cc] { renameCharacter(cc); }, "Rename")
+                        .exp();
             }
         }
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
