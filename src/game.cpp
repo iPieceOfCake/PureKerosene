@@ -600,6 +600,19 @@ void transformTick(double now) {
         g_inv = wallet::InvLink{};
         g_invModel = Ped{};
     }
+    static double nextLinkLook = 0;
+    if (g_inv.entry && now >= nextLinkLook) {  // research: does the game ever put the model's own owner back?
+        nextLinkLook = now + 0.5;
+        static uint64_t lastSeen = 0;
+        const uint64_t t = wallet::linkTarget(g_inv);
+        if (t != lastSeen) {
+            lastSeen = t;
+            if (t != g_inv.story)
+                util::log("inventory link: the model's entry now points at %llX (%s); inventory %08X",
+                          (unsigned long long)t, t == g_inv.own ? "its own owner: the game put it back" : t ? "another object" : "unreadable",
+                          (unsigned)INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(g_invModel));
+        }
+    }
     if (now < g_showUntil && !player::state().invisible && !freecam::ghostOn() && !ENTITY::IS_ENTITY_VISIBLE(p))
         show(p);
     if (now >= nextFollow && exists(g_original)) {

@@ -546,6 +546,13 @@ bool linkInventory(uint64_t ma, uint64_t mb, uint64_t oa, uint64_t ob, InvLink* 
               (unsigned)m.invId, (unsigned)after.invId);
     return true;
 }
+// What the model's entry points at now: 0 can't be read, else the object (compare with own / story).
+uint64_t linkTarget(const InvLink& l) {
+    if (!l.entry || g_faulted || !entryCodeOk()) return 0;
+    uint64_t entry = 0, now = 0;
+    if (!guardedEntry(l.handle, &entry) || entry != l.entry) return 0;
+    return peek(entry + 0x18, &now, 8) ? now : 0;
+}
 bool unlinkInventory(const InvLink& l) {
     if (!l.entry) return true;
     if (g_faulted || !entryCodeOk()) return false;
@@ -554,8 +561,15 @@ bool unlinkInventory(const InvLink& l) {
         util::log("inventory link: the model's handle entry moved or is gone: nothing put back");
         return false;
     }
+    uint64_t now = 0;
+    peek(entry + 0x18, &now, 8);
+    if (now == l.own) {
+        util::log("inventory link: model handle %08X already had its own inventory owner back (the game put it back)", l.handle);
+        return true;
+    }
     if (!guardedSwap(entry + 0x18, l.story, l.own)) {
-        util::log("inventory link: the entry no longer holds the story character's owner: nothing put back");
+        util::log("inventory link: the entry holds %llX, not the story character's owner %llX nor the model's own %llX: nothing put back",
+                  (unsigned long long)now, (unsigned long long)l.story, (unsigned long long)l.own);
         return false;
     }
     util::log("inventory link: model handle %08X has its own inventory owner %llX back", l.handle, (unsigned long long)l.own);
@@ -604,6 +618,7 @@ bool pedLink(uint64_t, uint64_t, PedLink* out) { *out = PedLink{}; return false;
 uint64_t gameBase() { return 0; }
 bool linkInventory(uint64_t, uint64_t, uint64_t, uint64_t, InvLink* out) { *out = InvLink{}; return false; }
 bool unlinkInventory(const InvLink&) { return true; }
+uint64_t linkTarget(const InvLink&) { return 0; }
 Limits limits() { return Limits{}; }
 int64_t pocketCap() { return kWalletCap; }
 int64_t bankCap() { return kBuckMeCap; }
