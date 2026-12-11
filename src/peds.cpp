@@ -860,11 +860,16 @@ int buildMenu() {
             }
         }
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
-        // Model Changer > Player & Protagonists: the two Lucia models aren't listed (Become Lucia is)
-        if (!g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty())
-            m.items.erase(std::remove_if(m.items.begin(), m.items.end(), [](const ui::Item& it) {
-                              return it.label == "Lucia" || it.label == "Lucia with Armored Outfit";
+        // Model Changer > Player & Protagonists: the two Lucia models aren't listed (Become Lucia is), nor Jason's model
+        // (Become Jason is). Ped Spawner: Jason's model row neither (the Jason row above spawns him dressed)
+        if (cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty()) {
+            bool jasonRowSeen = false;  // the Jason row made above comes first: keep it, drop the model row after it
+            m.items.erase(std::remove_if(m.items.begin(), m.items.end(), [&](const ui::Item& it) {
+                              if (it.label == "Jason" && g_spawnHere && !jasonRowSeen) { jasonRowSeen = true; return false; }
+                              if (it.label == "Jason") return true;
+                              return !g_spawnHere && (it.label == "Lucia" || it.label == "Lucia with Armored Outfit");
                           }), m.items.end());
+        }
         // Ped Spawner > Player & Protagonists: Jason, Lucia and Lucia with Armored Outfit first, under the search row
         if (g_spawnHere && cats[size_t(g_cat)].name == "Player & Protagonists" && m.filter.empty()) {
             int at = 1;

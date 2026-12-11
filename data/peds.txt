@@ -6,6 +6,7 @@
 # from tools/animal_models.txt; edit the tables there and rerun it instead of editing them here.
 Player & Protagonists|ag_tss_player02_f_00||name=Lucia with Armored Outfit
 Player & Protagonists|player_story000_00||name=Lucia
+Player & Protagonists|player_jason|0xFBF1DAE41545B75D|name=Jason
 Story Characters|cs_abe_gonzales||name=Abe Gonzales
 Story Characters|cs_abel||name=Abel
 Story Characters|cs_alex||name=Alex
