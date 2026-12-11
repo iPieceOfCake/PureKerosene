@@ -139,6 +139,7 @@ void clearKeys();
 }  // namespace pausemenu
 namespace padmute {
 void set(bool on);   // pad readings the game's import table sees: zero while on
+void guard(bool on); // keep the menu's pad combo away from the game (on whenever the combo opens the menu)
 void restore();      // the game's own functions back
 }  // namespace padmute
 // Criminal Profile (criminal.cpp, 0.10.1, lixiangwuxian #35 and Gamen0ut #55): Jason's and Lucia's profile and score, with

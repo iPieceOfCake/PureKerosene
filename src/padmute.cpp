@@ -12,6 +12,60 @@ namespace padmute {
 namespace {
 
 volatile LONG g_mute = 0;
+volatile LONG g_guard = 0;
+
+// The combo guard (2026-12-10). The menu's pad combo is hold one button, press another (RB + Left). The game saw both:
+// RB alone took cover, and Left blinked the car. Now the game sees the held button only 200 ms after it goes down
+// without the second one (a quick tap still reaches it); once the second one is pressed with it, the game sees neither
+// until both are up again. So RB still takes cover, 0.2 s later, and RB + Left only opens the menu.
+constexpr DWORD kHoldDelayMs = 200, kTapMs = 120;
+int g_holdBtn = -1, g_pressBtn = -1;       // SDL gamepad button numbers of the combo (-1: none)
+WORD g_holdBit = 0, g_pressBit = 0;        // the same, as XInput button bits
+struct Guard { DWORD downAt = 0, tapUntil = 0; bool combo = false; };
+Guard g_sdl, g_xin;
+// What the game may see of the combo's two buttons, from their real state now.
+void filter(Guard& g, bool hold, bool press, bool* showHold, bool* showPress) {
+    const DWORD t = GetTickCount();
+    *showHold = hold, *showPress = press;
+    if (g.combo) {
+        if (!hold && !press) g.combo = false, g.downAt = 0;
+        else { *showHold = *showPress = false; return; }
+    }
+    if (hold && press) {  // the second button while the first is down: the combo (the menu opens), the game gets neither
+        g.combo = true;
+        *showHold = *showPress = false;
+        return;
+    }
+    if (hold) {
+        if (!g.downAt) g.downAt = t;
+        if (t - g.downAt < kHoldDelayMs) { *showHold = false; *showPress = false; return; }
+        return;  // held a while: an ordinary hold, the game has it
+    }
+    if (g.downAt && t - g.downAt < kHoldDelayMs) g.tapUntil = t + kTapMs;  // let go early: hand the game its tap now
+    g.downAt = 0;
+    if (t < g.tapUntil) *showHold = true;
+}
+int sdlButton(int vk) {
+    switch (vk) {
+    case VK_GAMEPAD_A: return 0; case VK_GAMEPAD_B: return 1; case VK_GAMEPAD_X: return 2; case VK_GAMEPAD_Y: return 3;
+    case VK_GAMEPAD_VIEW: return 4; case VK_GAMEPAD_MENU: return 6;
+    case VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON: return 7; case VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON: return 8;
+    case VK_GAMEPAD_LEFT_SHOULDER: return 9; case VK_GAMEPAD_RIGHT_SHOULDER: return 10;
+    case VK_GAMEPAD_DPAD_UP: return 11; case VK_GAMEPAD_DPAD_DOWN: return 12; case VK_GAMEPAD_DPAD_LEFT: return 13;
+    case VK_GAMEPAD_DPAD_RIGHT: return 14;
+    default: return -1;
+    }
+}
+WORD xinputBit(int vk) {
+    switch (vk) {
+    case VK_GAMEPAD_DPAD_UP: return 0x0001; case VK_GAMEPAD_DPAD_DOWN: return 0x0002; case VK_GAMEPAD_DPAD_LEFT: return 0x0004;
+    case VK_GAMEPAD_DPAD_RIGHT: return 0x0008; case VK_GAMEPAD_MENU: return 0x0010; case VK_GAMEPAD_VIEW: return 0x0020;
+    case VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON: return 0x0040; case VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON: return 0x0080;
+    case VK_GAMEPAD_LEFT_SHOULDER: return 0x0100; case VK_GAMEPAD_RIGHT_SHOULDER: return 0x0200;
+    case VK_GAMEPAD_A: return 0x1000; case VK_GAMEPAD_B: return 0x2000; case VK_GAMEPAD_X: return 0x4000; case VK_GAMEPAD_Y: return 0x8000;
+    default: return 0;
+    }
+}
 bool g_tried = false;
 
 struct Slot {
@@ -34,7 +88,17 @@ void* orig(void* ours) {
     return nullptr;
 }
 
-bool __cdecl myButton(void* g, int b) { auto f = (GetBtn)orig((void*)&myButton); return g_mute ? false : (f ? f(g, b) : false); }
+bool __cdecl myButton(void* g, int b) {
+    auto f = (GetBtn)orig((void*)&myButton);
+    if (g_mute) return false;
+    if (!f) return false;
+    if (g_guard && g_holdBtn >= 0 && (b == g_holdBtn || b == g_pressBtn)) {
+        bool sh, sp;
+        filter(g_sdl, f(g, g_holdBtn), f(g, g_pressBtn), &sh, &sp);
+        return b == g_holdBtn ? sh : sp;
+    }
+    return f(g, b);
+}
 short __cdecl myAxis(void* g, int a) { auto f = (GetAxis)orig((void*)&myAxis); return g_mute ? 0 : (f ? f(g, a) : 0); }
 bool __cdecl myJoyButton(void* g, int b) { auto f = (GetBtn)orig((void*)&myJoyButton); return g_mute ? false : (f ? f(g, b) : false); }
 short __cdecl myJoyAxis(void* g, int a) { auto f = (GetAxis)orig((void*)&myJoyAxis); return g_mute ? 0 : (f ? f(g, a) : 0); }
@@ -43,6 +107,12 @@ DWORD WINAPI myXState(DWORD i, void* st) {
     auto f = (XGetState)orig((void*)&myXState);
     const DWORD r = f ? f(i, st) : ERROR_DEVICE_NOT_CONNECTED;
     if (g_mute && r == ERROR_SUCCESS && st) memset((char*)st + 4, 0, 12);  // XINPUT_STATE: packet number, then the gamepad
+    else if (g_guard && g_holdBit && r == ERROR_SUCCESS && st) {
+        WORD& w = *(WORD*)((char*)st + 4);  // XINPUT_GAMEPAD.wButtons
+        bool sh, sp;
+        filter(g_xin, (w & g_holdBit) != 0, (w & g_pressBit) != 0, &sh, &sp);
+        w = WORD((w & ~(g_holdBit | g_pressBit)) | (sh ? g_holdBit : 0) | (sp ? g_pressBit : 0));
+    }
     return r;
 }
 
@@ -102,9 +172,23 @@ void set(bool on) {
     InterlockedExchange(&g_mute, on ? 1 : 0);
 }
 
+void guard(bool on) {
+    int hold = 0, press = 0;
+    ui::padComboButtons(&hold, &press);
+    g_holdBtn = sdlButton(hold), g_pressBtn = sdlButton(press);
+    g_holdBit = xinputBit(hold), g_pressBit = xinputBit(press);
+    if (on && !g_tried) {
+        g_tried = true;
+        scanImports();
+        if (!g_count) util::log("pad mute: found no pad functions in the game's imports");
+    }
+    InterlockedExchange(&g_guard, on ? 1 : 0);
+}
+
 // Put the game's own functions back (Unload, and when this module goes away: the table must never point into it).
 void restore() {
     InterlockedExchange(&g_mute, 0);
+    InterlockedExchange(&g_guard, 0);
     for (int i = 0; i < g_count; ++i) {
         DWORD old = 0;
         if (VirtualProtect(g_slots[i].where, sizeof(void*), PAGE_READWRITE, &old)) {

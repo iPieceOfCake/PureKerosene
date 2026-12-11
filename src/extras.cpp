@@ -159,6 +159,7 @@ int buildItems() {
 void releaseInput() { padmute::restore(); }
 
 void tick(double now) {
+    padmute::guard(true);
     padmute::set(ui::isOpen() && ui::settings.muteInput);
     if (!g_infiniteBoost || now < g_nextBoost) return;
     g_nextBoost = now + 0.25;

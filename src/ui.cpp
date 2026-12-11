@@ -854,7 +854,6 @@ const PadCombo kPadCombos[] = {
     {"RB + X", VK_GAMEPAD_RIGHT_SHOULDER, VK_GAMEPAD_X},
     {"LB + RB", VK_GAMEPAD_LEFT_SHOULDER, VK_GAMEPAD_RIGHT_SHOULDER},
     {"Back + Start", VK_GAMEPAD_VIEW, VK_GAMEPAD_MENU},
-    {"L3 + R3", VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON},
 };
 const PadCombo& padCombo() {
     const int n = int(sizeof kPadCombos / sizeof kPadCombos[0]);
@@ -867,6 +866,7 @@ std::vector<std::string> padComboNames() {
     return out;
 }
 std::string padComboName() { return padCombo().name; }
+void padComboButtons(int* hold, int* press) { *hold = padCombo().hold, *press = padCombo().press; }
 
 static void pollPad() {
     static const struct { WORD bit; int vk; } kMap[] = {
