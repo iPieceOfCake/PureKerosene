@@ -113,7 +113,7 @@ bool codeReadable(uint64_t p, size_t n) {
     return true;
 }
 void dumpCode(uint64_t base, uint64_t rva, int depth, std::set<uint64_t>& seen) {
-    if (seen.count(rva) || seen.size() >= 14) return;
+    if (seen.count(rva) || seen.size() >= 28) return;
     seen.insert(rva);
     constexpr size_t kLen = 0x200;
     uint8_t b[kLen];
@@ -177,7 +177,14 @@ void dumpInventoryCode() {
     std::set<uint64_t> seen8;
     util::log("swap watch: _GET_AMMO_IN_PED_WEAPON_FROM_GUID (handler game+4A81C40) and what it calls:");
     dumpCode(base, 0x4A81C40, 3, seen8);
-    util::log("swap watch: HUD ammo code copied");
+    // The sum itself: 4A81C40 hands (the ped's script object, the weapon's GUID) to game+12E8440. The game's lock helpers
+    // are skipped so the budget goes to the real code.
+    std::set<uint64_t> seen9 = {0x4B40, 0x4F4B620, 0x4F4B6A0, 0x4F4C6B0, 0x4F4C6F0, 0x4F4C680, 0xA7C330, 0xA7C340, 0x6180,
+                                0x4D9DAB0, 0x526E340, 0x50AB0D0, 0x50AB0F0};
+    const size_t skip = seen9.size();
+    util::log("swap watch: game+12E8440 (the HUD ammo sum) and what it calls:");
+    dumpCode(base, 0x12E8440, 3, seen9);
+    util::log("swap watch: HUD ammo code copied (%zu functions)", seen9.size() - skip);
 }
 
 // One second after a swap: the controlled ped's handle entry (0x40), its script object (0x300) and the story
