@@ -212,8 +212,9 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
 - Cash & Bank is for game build 1.0.2.1 only (it checks the build and switches itself off on any other). Pocket cash
   and BuckMe are held to the save's own limits, read from the game ($20,000 and $100,000 early in the story). Family
   Savings is shown, not changed. While you play as another model, money belongs to that model's own inventory. See [research/cash/NOTES.md](research/cash/NOTES.md).
-- Keep My Money & Weapons (EXP): while you're a model, its guns don't use up ammo yet (Jason's or Lucia's reserve is
-  left as it is; the wheel shows "+"). Don't save while you're a model: Restore Original Character first.
+- Keep My Money & Weapons (EXP): ammo is shared and counted right, but after a swap the HUD shows the reserve one clip
+  too high (clip + reserve) until the game is restarted. **Don't save while you're a model**: the save loads as Lucia.
+  Restore Original Character first.
 - Jason's and Lucia's saved looks spawn a separate ped in that look; the story characters themselves aren't changed.
   Story characters the game hasn't loaded yet can't be spawned, and some can't be named from the game (Right
   renames them).

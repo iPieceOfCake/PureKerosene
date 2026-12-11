@@ -14,6 +14,22 @@ inside the game's DX12 frame, friendly names for every ped, the story characters
 and Lucia, Model Changer on Home, Time and Weather pages of their own, Cash & Bank through the game's own payments, and
 our own ViceHook build. Tested on Vodka (the main runner from 2026-12-11) and larp.
 
+Batch 6 (2026-12-11, tested on Vodka)
+- **Keep My Money & Weapons: the model's guns use the story character's ammo.** Found with a read-only watch on the
+  game's ammo setters (KillianG's RVAs) and the reload code: the reload gives the rounds back (an AI ped's gun never
+  runs dry, the wheel shows "+") when an encoded flag on the inventory owner (+0x44C value, +0x44D key, read by
+  game+14F2070) says "AI". The game sets it on the ped you leave when control moves, and the model inherited it from
+  Jason's owner. It's now set back to "player" right after linking (only that bit, the game's encoding kept). The owner's
+  back-pointer (+0x130) is set to the model too, as Menyoo's swap does, and put back first on Restore.
+- **No more double-counted rounds:** you holster before the switch (the clip goes back into the inventory) and the
+  model starts with bare hands, as with Menyoo; the same pistol carries over with the same total. Before, the model's
+  gun got a full clip on top of the whole total (Jason 29/42 became 30/71).
+- Known: after a swap the HUD shows the reserve one clip too high (clip + reserve) until the game is restarted; the real
+  count is right. Saving while you're a model loads as Lucia (queued: block saves while a model is active).
+- **Model Swap Watch** (research): dumps of the model's handle entry, script object and the story character's inventory
+  owner after each change; the ammo setter watch (weapon, ammo store, holder, calling code); copies of the reload's
+  refill check into the log.
+
 Batch 5 (2026-12-11, tested on Vodka)
 - **Model Changer > Keep My Money & Weapons** (EXP, on): a model you become uses your story character's inventory,
   like a skin: Jason's or Lucia's money, weapons and items, and what you buy or pick up goes to them. Learned from
