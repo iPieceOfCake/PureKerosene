@@ -637,9 +637,10 @@ int buildMenu() {
 
     // Search All Peds and the categories (Ped Spawner and Model Changer); the Show Rejected / Model Check rows are
     // modelRows, which each page puts where it wants them.
-    auto modelRows = [](ui::Menu& m) {
-        m.toggle("Show Rejected Models", &g_showRejected, "Also list names the game rejected (they can't be used).", [] { ui::refresh(); })
-            .info("Model Check", "Every name is checked against the running game in the background; rejected ones are hidden.",
+    auto modelRows = [](ui::Menu& m, bool modelCheck) {
+        m.toggle("Show Rejected Models", &g_showRejected, "Also list names the game rejected (they can't be used).", [] { ui::refresh(); });
+        if (!modelCheck) return;  // Model Changer: Model Check hidden (2026-12-10, kept: pk-queue.md "Hidden")
+        m.info("Model Check", "Every name is checked against the running game in the background; rejected ones are hidden.",
                   [] { return util::fmt("%d accepted / %d checked / %zu listed", models::accepted(models::PEDS), models::checked(models::PEDS),
                                         models::list(models::PEDS).size()); });
     };
@@ -717,7 +718,7 @@ int buildMenu() {
                 return g_spawned.empty() ? std::string() : util::fmt("%d", int(g_spawned.size()));
             });
         m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.");
-        modelRows(m);
+        modelRows(m, true);
     };
 
     ui::get(changer).rebuild = [fillCategories, modelRows](ui::Menu& m) {
@@ -752,7 +753,10 @@ int buildMenu() {
             });
         });
         std::rotate(m.items.begin() + 1, m.items.begin() + long(before), m.items.end());
-        modelRows(m);
+        modelRows(m, false);
+        // first row: Current Model (as in Peds)
+        m.info("Current Model", "The model you're playing as.", [] { return pedName(game::me()); });
+        std::rotate(m.items.begin(), m.items.end() - 1, m.items.end());
     };
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::PEDS);
