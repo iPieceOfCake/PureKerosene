@@ -130,7 +130,7 @@ def friendly(name):
         return rest + (" (%s)" % g if g else "")
     m = re.match(r"ag_(\w+)_player(\d+)_([mf])$", "_".join(core))
     if m:  # the alternate protagonist kits
-        return "Player %d (%s, %s)%s" % (int(m.group(2)), person(m.group(3), ""), m.group(1).upper(), variant(last))
+        return "%s Player %d%s" % (m.group(1).upper(), int(m.group(2)), variant(last))
     if pre in MISSION or any(x in ("m", "f") for x in core[1:]):  # mission and scene extras: their code, to tell them apart
         g = next((x for x in reversed(core[1:]) if x in ("m", "f")), "")
         code = " ".join(x.upper() for x in core[1:] if x not in ("m", "f"))

@@ -4,11 +4,11 @@
 # player_story000_00 is the protagonist model (its key 0x6B13B6B43F959856 is confirmed in game).
 # Animals/<Class>/<Habitat> lines (name= is the shown name) are written by tools/gen_animals.py --write
 # from tools/animal_models.txt; edit the tables there and rerun it instead of editing them here.
-Player & Protagonists|ag_beu_player01_m_00||name=Player 1 (Man, BEU)
-Player & Protagonists|ag_beu_player02_f_00||name=Player 2 (Woman, BEU)
-Player & Protagonists|ag_beu_player03_m_00||name=Player 3 (Man, BEU)
-Player & Protagonists|ag_tss_player01_m_00||name=Player 1 (Man, TSS)
-Player & Protagonists|ag_tss_player02_f_00||name=Player 2 (Woman, TSS)
+Player & Protagonists|ag_beu_player01_m_00||name=BEU Player 1
+Player & Protagonists|ag_beu_player02_f_00||name=BEU Player 2
+Player & Protagonists|ag_beu_player03_m_00||name=BEU Player 3
+Player & Protagonists|ag_tss_player01_m_00||name=TSS Player 1
+Player & Protagonists|ag_tss_player02_f_00||name=TSS Player 2
 Player & Protagonists|player_story000_00||name=Protagonist
 Story Characters|cs_abe_gonzales||name=Abe Gonzales
 Story Characters|cs_abel||name=Abel

@@ -293,7 +293,7 @@ void tick(double now) {
 }
 
 void drawHud() {
-    if (!g_marker || !game::exists(g_sel) || ui::hidden()) return;
+    if (!g_scan || !g_marker || !game::exists(g_sel) || ui::hidden()) return;  // only while the inspector is on (Scan Nearby Peds)
     Vector3 head = game::coords(g_sel);
     head.z += 1.25f + 0.06f * std::sin(float(util::now()) * 4.f);  // gentle bob
     float sx, sy;

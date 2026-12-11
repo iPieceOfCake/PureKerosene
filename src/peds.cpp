@@ -55,6 +55,13 @@ const Character kCharacters[] = {
 // the first time the game has them loaded (when you spawn them, or open Story Characters while they're around).
 // Kept in PureKerosene\story_characters.ini (HASH=Name|M/F).
 struct Learned { std::string name; };
+// The name without the list's "(Woman)" / "(Young Man, Casual)" part: Restaurant Staff Ice Cream.
+std::string plainName(std::string n) {
+    n = util::trim(n);
+    const size_t at = n.find(" (");
+    if (at != std::string::npos && n.back() == ')') n = util::trim(n.substr(0, at));
+    return n;
+}
 std::map<uint32_t, Learned> g_learned;
 bool g_learnedRead = false;
 std::wstring learnedPath() { return util::dataDir() + L"story_characters.ini"; }
@@ -67,7 +74,7 @@ void readLearned() {
         const uint32_t h = uint32_t(strtoul(l.substr(0, l.find('=')).c_str(), nullptr, 16));
         const std::vector<std::string> v = util::split(l.substr(l.find('=') + 1), '|');
         if (!h || v.empty()) continue;
-        g_learned[h] = Learned{util::trim(v[0])};
+        g_learned[h] = Learned{plainName(v[0])};
     }
 }
 void saveLearned() {
@@ -98,7 +105,8 @@ void learn(const Character& c, const Ped& p) {
     readLearned();
     Learned l;
     const models::Model* m = models::find(models::PEDS, game::modelOf(p));
-    l.name = c.name ? tidyName(c.name) : m ? models::label(*m) : util::fmt("Unknown Character (0x%08X)", c.hash);
+    if (!c.name && !m) return;  // a model that isn't in the list: nothing to name them by (they stay Unknown Character)
+    l.name = c.name ? tidyName(c.name) : plainName(models::label(*m));
     Learned& cur = g_learned[c.hash];
     if (cur.name == l.name) return;
     cur = l;
@@ -429,6 +437,8 @@ void buildSavedLooks() {
 
 void deleteSpawned(Ped p) {
     if (!game::exists(p) || p == game::me() || bodyguards::isBodyguard(p)) return;
+    for (uint32_t h : {0x072B3FF4u, 0xD058819Fu})  // Jason's and Lucia's own bodies stay: the story swaps between them
+        if (PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(h)) == p) return;
     game::deleteEntity(p);
 }
 
@@ -745,15 +755,26 @@ int buildMenu() {
             for (const Character& c : kCharacters) {
                 const Character cc = c;
                 if (g_spawnHere)
-                    m.action("Spawn " + charName(c), "Spawn this story character next to you (only while the game has the character "
-                             "loaded). An Unknown Character gets its name the first time the game has them loaded.", [cc] {
+                    m.action(charName(c), "Spawn this story character next to you (only while the game has the character "
+                             "loaded). An Unknown Character gets its name the first time the game has them loaded. Delete Last "
+                             "Spawned and Delete All Spawned remove them like any ped from here.", [cc] {
                           const std::string nm = charName(cc);
                           jobs::post(("Spawning " + nm).c_str(), [cc, nm] {
+                              pruneSpawned();
+                              const Ped old = g_last;
                               Ped p = characterPed(cc);
                               if (!game::exists(p)) return util::notify("%s isn't available at this point of the story", nm.c_str());
                               learn(cc, p);
                               game::teleport(p, game::offset(game::me(), 0.f, 2.5f, 0.f));
-                              util::notify("%s is here", charName(cc).c_str());
+                              if (g_despawnPrev && game::exists(old) && old != p) {  // Despawn Previous, as for any spawn
+                                  deleteSpawned(old);
+                                  g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), old), g_spawned.end());
+                              }
+                              if (std::find(g_spawned.begin(), g_spawned.end(), p) == g_spawned.end()) g_spawned.push_back(p);
+                              g_last = p;
+                              g_lastName = charName(cc);
+                              npc::select(p);
+                              util::notify("%s is here", g_lastName.c_str());
                               ui::refresh();
                           });
                       }).exp();
